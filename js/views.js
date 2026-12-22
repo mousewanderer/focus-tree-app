@@ -84,3 +84,41 @@ export function editFocus(tree, f) {
 <button class="mini" data-act="mv" data-d="-1,0" aria-label="Left">←</button><button class="mini" data-act="mv" data-d="1,0" aria-label="Right">→</button><button class="mini" data-act="mv" data-d="0,-1" aria-label="Up">↑</button><button class="mini" data-act="mv" data-d="0,1" aria-label="Down">↓</button></div>
 <div class="acts"><button class="btn pri" data-act="addChild">Add focus below</button><button class="btn warn" data-act="delFocus">Delete focus</button></div>`;
 }
+
+/* ---------- import preview ---------- */
+
+const when = iso => (iso ? new Date(iso).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }) : 'not changed yet');
+const plural = (n, one, many = one + 's') => `${n} ${n === 1 ? one : many}`;
+
+function changeList(d) {
+  const rows = [];
+  const items = (list, label, cls = '') => {
+    if (!list.length) return;
+    rows.push(`<details class="chg ${cls}"><summary>${label}</summary><ul>${list.map(x => `<li>${esc(x.title)} <span class="crumb">${esc(x.tree)}</span></li>`).join('')}</ul></details>`);
+  };
+  if (d.treesAdded.length) rows.push(`<p class="chg">New trees: ${d.treesAdded.map(esc).join(', ')}</p>`);
+  if (d.treesRemoved.length) rows.push(`<p class="chg warn">Trees removed: ${d.treesRemoved.map(esc).join(', ')}</p>`);
+  items(d.added, plural(d.added.length, 'focus', 'focuses') + ' added');
+  items(d.changed, plural(d.changed.length, 'focus', 'focuses') + ' changed');
+  items(d.removed, plural(d.removed.length, 'focus', 'focuses') + ' removed', 'warn');
+  if (d.ticksGained) rows.push(`<p class="chg">${plural(d.ticksGained, 'task')} newly ticked</p>`);
+  if (d.ticksLost) rows.push(`<p class="chg warn">${plural(d.ticksLost, 'task')} unticked</p>`);
+  for (const c of d.conflicts) rows.push(`<p class="chg warn">Both "${esc(c.a)}" and "${esc(c.b)}" are started, though they exclude each other. Cancel one in ${esc(c.tree)}.</p>`);
+  return rows.length ? rows.join('') : '<p class="chg">Nothing changes.</p>';
+}
+
+/** The preview before an import: where the file came from, and what Merge and Replace would each do. */
+export function importPreview({ incoming, local, older, merge, replace, fixes, others, drop }) {
+  const n = incoming.trees.reduce((a, t) => a + t.focuses.length, 0);
+  return `<h2>Import preview</h2>
+<p>The file has ${plural(incoming.trees.length, 'tree')} and ${plural(n, 'focus', 'focuses')}${incoming.device ? `, exported from <b>${esc(incoming.device)}</b>` : ''}.<br>
+<span class="hint">File last changed: ${when(incoming.savedAt)}. This device: ${when(local.savedAt)}.</span></p>
+${older ? '<p class="note warn">This file is older than what is on this device. Merge keeps your newer changes; Replace would lose them.</p>' : ''}
+${fixes.length ? `<details class="chg"><summary>${plural(fixes.length, 'problem')} fixed on the way</summary><ul class="fixes">${fixes.map(x => `<li>${esc(x)}</li>`).join('')}</ul></details>` : ''}
+${others.length ? `<label class="sw"><input type="checkbox" id="impDrop" ${drop ? 'checked' : ''}> Also remove trees that aren't in this file: ${others.map(esc).join(', ')}</label>` : ''}
+<div class="modes">
+<section class="mode"><h3>Merge</h3><p class="hint">Keeps progress from both sides: a task ticked on either stays ticked. Focuses only on this device are kept.</p>${changeList(merge)}<button class="btn pri" id="impMerge">Merge</button></section>
+<section class="mode"><h3>Replace</h3><p class="hint">Each tree in the file becomes exactly as it is in the file, including its ticks.</p>${changeList(replace)}<button class="btn" id="impReplace">Replace</button></section>
+</div>
+<div class="acts"><button class="btn" id="impBack">Back</button><button class="btn" data-m="close">Cancel</button></div>`;
+}

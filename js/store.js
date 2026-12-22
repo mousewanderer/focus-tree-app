@@ -80,7 +80,7 @@ function scheduleSave() {
 export async function flush() {
   clearTimeout(saveTimer);
   saveTimer = null;
-  const doc = { ...store.doc, savedAt: new Date().toISOString() };
+  const doc = store.doc;
   try {
     await idbPut(KEY, doc);
     store.saved = 'Saved on this device';
@@ -108,6 +108,9 @@ export function mutate(fn, key = '') {
   }
   lastKey = key; lastAt = now;
   fn(store.doc);
+  // savedAt = when this device last changed anything. Exports carry it, and merge uses it
+  // to decide whose titles and links are newer.
+  store.doc.savedAt = new Date(now).toISOString();
   scheduleSave();
   emit();
 }
@@ -120,6 +123,7 @@ export function replaceDoc(doc) {
 export function undo() {
   if (!store.undo.length) return false;
   store.doc = JSON.parse(store.undo.pop());
+  store.doc.savedAt = new Date().toISOString();
   lastKey = '';
   scheduleSave();
   emit();

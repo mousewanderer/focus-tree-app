@@ -4,7 +4,7 @@
 // The board is laid out at scale 1 in board pixels; the viewport applies
 // translate(x, y) scale(s) to it. Grid spot (col, row) maps to board pixels via nodeLeft/nodeTop.
 
-import { badge } from './icons.js';
+import { badge, SWORDS } from './icons.js';
 import { byId, status, isDone, LABEL } from './logic.js';
 
 export const COLW = 150, ROWH = 150, PAD = 24, NW = 128;
@@ -26,15 +26,17 @@ export function renderBoard(el, tree, { sel, edit }) {
   el.style.height = h + 'px';
   el.classList.toggle('editing', edit);
   let lines = '';
-  // Requires links: orthogonal path from parent's bottom to child's top. Gold once the parent is done.
+  // Requires links: an orthogonal cable from the parent's plate to the child's medal, drawn as a dark
+  // casing under a coloured core so it reads on the map. Brass once the parent is done; dashed for "any one of".
   for (const f of tree.focuses) for (const id of f.requires) {
     const p = m.get(id);
     if (!p) continue;
     const x1 = nodeLeft(p) + NW / 2, y1 = nodeTop(p) + 116, x2 = nodeLeft(f) + NW / 2, y2 = nodeTop(f) + 2;
-    const mid = Math.max(y1 + 6, y2 - 22);
-    lines += `<path d="M${x1} ${y1} V${mid} H${x2} V${y2}" fill="none" stroke="${isDone(p) ? '#d8b05c' : '#77735f'}" stroke-width="3"${f.requireAny ? ' stroke-dasharray="7 6"' : ''}/>`;
+    const mid = Math.max(y1 + 6, y2 - 22), d = `M${x1} ${y1} V${mid} H${x2} V${y2}`, met = isDone(p);
+    const dash = f.requireAny ? ' stroke-dasharray="8 6"' : '';
+    lines += `<path d="${d}" class="cable-case"${dash}/><path d="${d}" class="cable ${met ? 'met' : ''}"${dash}/>`;
   }
-  // Exclusive links: one red line per pair, with an X marker in the middle.
+  // Exclusive links: one oxblood line per pair, sealed with crossed swords in the middle.
   const seen = new Set();
   for (const f of tree.focuses) for (const id of f.exclusiveWith) {
     const o = m.get(id), k = [f.id, id].sort().join('|');
@@ -45,7 +47,8 @@ export function renderBoard(el, tree, { sel, edit }) {
     let x1 = nodeLeft(a) + NW / 2, y1 = nodeTop(a) + 38, x2 = nodeLeft(z) + NW / 2, y2 = nodeTop(z) + 38;
     if (a.row === z.row) { x1 += 40; x2 -= 40; }
     const cx = (x1 + x2) / 2, cy = (y1 + y2) / 2;
-    lines += `<path d="M${x1} ${y1}L${x2} ${y2}" stroke="#cf4a3e" stroke-width="3"/><circle cx="${cx}" cy="${cy}" r="10" fill="#4a1712" stroke="#cf4a3e" stroke-width="2"/><path d="M${cx - 4} ${cy - 4}l8 8M${cx + 4} ${cy - 4}l-8 8" stroke="#ffb7ad" stroke-width="2.2" stroke-linecap="round"/>`;
+    lines += `<path d="M${x1} ${y1}L${x2} ${y2}" class="cable-case"/><path d="M${x1} ${y1}L${x2} ${y2}" class="cable excl"/>`
+      + `<circle cx="${cx}" cy="${cy}" r="13" class="excl-seal"/><path transform="translate(${cx - 8.5} ${cy - 8.5}) scale(.0332)" d="${SWORDS}" fill="#f1d9b8"/>`;
   }
   el.innerHTML = `<svg class="lines" width="${w}" height="${h}" aria-hidden="true">${lines}</svg>` + tree.focuses.map(f => {
     const st = status(f, m), dn = f.tasks.filter(k => k.done).length, tot = f.tasks.length;

@@ -69,6 +69,7 @@ export function detect(o) {
   if (!o || typeof o !== 'object' || !Array.isArray(o.trees)) return null;
   if (o.format === FORMAT) return 'focustree';
   if (o.trees.every(t => t && Array.isArray(t.nodes))) return 'prototype';
+  if (o.trees.every(t => t && Array.isArray(t.focuses))) return 'focustree';
   return null;
 }
 
@@ -85,6 +86,24 @@ export function parseJson(text) {
     const before = text.slice(0, at).split('\n');
     return { ok: false, error: `The file is not valid JSON: reading stopped at line ${before.length}, column ${before[before.length - 1].length + 1}.` };
   }
+}
+
+/**
+ * Like parseJson, but also reads a file pasted from an AI chat: JSON inside a ``` code fence,
+ * or with a sentence before or after it.
+ */
+export function parseImport(text) {
+  text = String(text).replace(/^\uFEFF/, '').trim();
+  const direct = parseJson(text);
+  if (direct.ok) return direct;
+  const fence = text.match(/```(?:json)?\s*\n([\s\S]*?)\n\s*```/);
+  if (fence) return parseJson(fence[1]);
+  const a = text.indexOf('{'), b = text.lastIndexOf('}');
+  if (a > 0 || (b >= 0 && b < text.length - 1)) {
+    const inner = parseJson(text.slice(a, b + 1));
+    if (inner.ok) return inner;
+  }
+  return direct;
 }
 
 /** Offset of the first JSON syntax error in s, or null if s is valid JSON. */

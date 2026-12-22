@@ -1,17 +1,18 @@
 // Game-style sound effects, synthesised with Web Audio (no audio files). Off by default (plan v1).
+// Also owns the shared AudioContext that music.js plays through.
 
 const KEY = 'focustree-sound';
-export const SND = { sfx: false, vol: 0.6 };
+export const SND = { sfx: false, vol: 0.6, music: 'off', mvol: 0.5 };
 try { Object.assign(SND, JSON.parse(localStorage.getItem(KEY) || '{}')); } catch { /* defaults */ }
 export const saveSound = () => { try { localStorage.setItem(KEY, JSON.stringify(SND)); } catch { /* ignore */ } };
 
-let AC = null, out, nbuf = null;
+let AC = null, comp, out, nbuf = null, mus = null;
 function ac() {
   if (!AC) {
     const C = window.AudioContext || window.webkitAudioContext;
     if (!C) return null;
     try { AC = new C(); } catch { return null; }
-    const comp = AC.createDynamicsCompressor();
+    comp = AC.createDynamicsCompressor();
     comp.connect(AC.destination);
     out = AC.createGain(); out.gain.value = SND.vol; out.connect(comp);
   }
@@ -19,6 +20,25 @@ function ac() {
   return AC;
 }
 export function setVolume(v) { SND.vol = v; if (out) out.gain.value = v; saveSound(); }
+
+// A room for the music: decaying noise as the impulse of a convolution reverb.
+function impulse(sec) {
+  const n = AC.sampleRate * sec, b = AC.createBuffer(2, n, AC.sampleRate);
+  for (let c = 0; c < 2; c++) { const d = b.getChannelData(c); for (let i = 0; i < n; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / n) ** 3; }
+  return b;
+}
+/** The music bus: { ctx, bus, verb, noise }. Null when the browser has no Web Audio. */
+export function audio() {
+  if (!ac()) return null;
+  if (!mus) {
+    const bus = AC.createGain(); bus.gain.value = SND.mvol; bus.connect(comp);
+    const verb = AC.createConvolver(); verb.buffer = impulse(2.6);
+    const wet = AC.createGain(); wet.gain.value = 0.3; verb.connect(wet); wet.connect(bus);
+    mus = { ctx: AC, bus, verb, noise: noise() };
+  }
+  return mus;
+}
+export function setMusicVolume(v) { SND.mvol = v; if (mus) mus.bus.gain.value = v; saveSound(); }
 
 const now = () => AC.currentTime + 0.01, hz = n => 440 * 2 ** ((n - 69) / 12);
 function noise() {

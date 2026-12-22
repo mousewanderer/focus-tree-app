@@ -17,6 +17,7 @@
 <svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
 <linearGradient id="gSteel" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#c9c4b0"/><stop offset=".55" stop-color="#77735f"/><stop offset="1" stop-color="#3b392f"/></linearGradient>
 <linearGradient id="gGold" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#f6dc93"/><stop offset=".5" stop-color="#bd8c31"/><stop offset="1" stop-color="#674713"/></linearGradient>
+<linearGradient id="gVerd" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#cfe3d6"/><stop offset=".5" stop-color="#6f9a8a"/><stop offset="1" stop-color="#26413a"/></linearGradient>
 <linearGradient id="gDark" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#6a675a"/><stop offset="1" stop-color="#2a2923"/></linearGradient>
 <radialGradient id="gShine" cx=".35" cy=".28" r=".75"><stop offset="0" stop-color="#fff" stop-opacity=".38"/><stop offset=".6" stop-color="#fff" stop-opacity="0"/></radialGradient>
 </defs></svg>
@@ -31,9 +32,10 @@
   <button class="ib" id="menuBtn" aria-label="Menu" aria-haspopup="true" aria-expanded="false"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="12" cy="5" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="12" cy="19" r="2"/></svg></button>
   <div class="menu" id="menu" role="menu" hidden>
     <p class="hint" id="savedText"></p>
-    <button role="menuitem" data-menu="backup">Backup and restore</button>
-    <button role="menuitem" data-menu="sound">Sound</button>
+    <button role="menuitem" data-menu="transfer">Import and export</button>
+    <button role="menuitem" data-menu="sound">Sound and music</button>
     <button role="menuitem" data-menu="install" id="installItem" hidden>Install app</button>
+    <button role="menuitem" data-menu="about">About and credits</button>
     <button role="menuitem" data-menu="reset" class="danger">Reset to the example tree</button>
   </div>
 </header>
@@ -52,6 +54,7 @@
   </aside>
 </main>
 
+<div class="reminder" id="reminder" role="status" hidden><span id="reminderText"></span><button class="btn pri" id="remindNow">Export</button><button class="btn" id="remindLater">Later</button></div>
 <nav class="bottom" id="bottomNav" aria-label="Views">
   <button data-view="tree" aria-current="page"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="2" width="6" height="5"/><rect x="2" y="17" width="6" height="5"/><rect x="16" y="17" width="6" height="5"/><path d="M12 7v5M5 17v-5h14v5"/></svg>Tree</button>
   <button data-view="list" aria-current="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6h12M9 12h12M9 18h12"/><path d="M3 6l1.5 1.5L7 5M3 12l1.5 1.5L7 11M3 18l1.5 1.5L7 17"/></svg>Open now <span class="count" id="openCount"></span></button>

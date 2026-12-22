@@ -4,9 +4,12 @@
 import { store, load, mutate, replaceDoc, undo, subscribe } from './store.js';
 import { renderBoard, panZoom, boardSize } from './board.js';
 import { byId, status, isDone, progress, docProgress, openNow, wouldClose, unlockedBy } from './logic.js';
-import { normalize, parseJson, newFocus, PALETTE } from './format.js';
-import { detail, overview, openList, editTree, editFocus, esc } from './views.js';
-import { SND, play, saveSound, setVolume } from './sound.js';
+import { normalize, parseImport, newFocus, PALETTE } from './format.js';
+import { detail, overview, openList, editTree, editFocus, importPreview, esc } from './views.js';
+import { mergeDocs, replaceDocs, diffDocs, aiPrompt, isOlder, isUntouchedExample } from './sync.js';
+import { SND, play, saveSound, setVolume, setMusicVolume } from './sound.js';
+import { STATIONS, setStation, initMusic } from './music.js';
+import { ICON_SOURCES } from './icons.js';
 
 const $ = id => document.getElementById(id);
 const wide = matchMedia('(min-width: 900px)');
@@ -156,7 +159,7 @@ function toast(head, body) {
 function toggleMenu(open = $('menu').hidden) {
   $('menu').hidden = !open;
   $('menuBtn').setAttribute('aria-expanded', open);
-  $('installItem').hidden = !installPrompt;
+  $('installItem').hidden = !installPrompt || native;
 }
 
 /* ---------- focus actions (plan: "focus states") ---------- */
@@ -174,6 +177,16 @@ function startFocus(t, f, then) {
   else go();
 }
 
+// The one celebratory moment: the completed focus's medal is stamped in brass on the board.
+function stamp(id) {
+  requestAnimationFrame(() => {
+    const n = $('board').querySelector(`.node[data-id="${CSS.escape(id)}"]`);
+    if (!n) return;
+    n.classList.remove('stamp'); void n.offsetWidth; n.classList.add('stamp');
+    n.addEventListener('animationend', () => n.classList.remove('stamp'), { once: true });
+  });
+}
+
 function toggleTask(t, f, i) {
   const st = status(f, byId(t));
   if (st === 'locked' || st === 'closed' || !f.tasks[i]) { renderAll(); return; }
@@ -182,6 +195,7 @@ function toggleTask(t, f, i) {
   const after = () => {
     if (!isDone(f)) { play(f.tasks[i].done ? 'tick' : 'untick'); return; }
     play('complete');
+    stamp(f.id);
     const un = unlockedBy(t, f, before).map(x => x.title);
     toast('Focus completed: ' + f.title, un.length ? 'Unlocked: ' + un.join(', ') : '');
   };
@@ -368,7 +382,8 @@ $('menu').addEventListener('click', e => {
   if (!a) return;
   toggleMenu(false);
   if (a === 'sound') soundUI();
-  if (a === 'backup') backupUI();
+  if (a === 'about') aboutUI();
+  if (a === 'transfer') transferUI();
   if (a === 'install' && installPrompt) { installPrompt.prompt(); installPrompt = null; }
   if (a === 'reset') {
     ask('Reset everything?', 'Every tree is replaced by the Getting started example. Your progress is lost unless you undo or have a backup.', 'Reset', async () => {
@@ -380,68 +395,192 @@ $('menu').addEventListener('click', e => {
 });
 
 function soundUI() {
-  modal(`<h2>Sound</h2><p class="hint">Game-style effects made by the app itself.</p>
+  modal(`<h2>Sound and music</h2><p class="hint">Everything you hear is played live by the app; there are no audio files.</p>
+<h3>Music</h3>
+<div class="stations" role="radiogroup" aria-label="Music">${Object.entries(STATIONS).map(([k, v]) => `<button role="radio" data-st="${k}" aria-checked="${SND.music === k}">${v}</button>`).join('')}</div>
+<label class="f"><span>Music volume</span><input type="range" id="sMvol" min="0" max="1" step="0.05" value="${SND.mvol}"></label>
+<h3>Effects</h3>
 <label class="sw"><input type="checkbox" id="sSfx" ${SND.sfx ? 'checked' : ''}> Sound effects</label>
-<label class="f"><span>Volume</span><input type="range" id="sVol" min="0" max="1" step="0.05" value="${SND.vol}"></label>
-<div class="acts"><button class="btn" id="sTest">Test focus complete</button><button class="btn pri" data-m="close">Close</button></div>`);
+<label class="f"><span>Effects volume</span><input type="range" id="sVol" min="0" max="1" step="0.05" value="${SND.vol}"></label>
+<div class="acts"><button class="btn" id="sTest">Play the completion sound</button><button class="btn pri" data-m="close">Close</button></div>`);
+  $('mbox').querySelector('.stations').onclick = e => {
+    const b = e.target.closest('[data-st]');
+    if (!b) return;
+    setStation(b.dataset.st);
+    $('mbox').querySelectorAll('[data-st]').forEach(x => x.setAttribute('aria-checked', x === b));
+  };
+  $('sMvol').oninput = e => setMusicVolume(+e.target.value);
   $('sSfx').onchange = e => { SND.sfx = e.target.checked; saveSound(); };
   $('sVol').oninput = e => setVolume(+e.target.value);
   $('sTest').onclick = () => play('complete', true);
 }
 
-const deviceName = () => (/Android/i.test(navigator.userAgent) ? 'Android phone' : /iPhone|iPad/i.test(navigator.userAgent) ? 'iPhone' : 'Laptop');
-const exportText = () => JSON.stringify({ ...store.doc, savedAt: new Date().toISOString(), device: deviceName() }, null, 1);
+function aboutUI() {
+  const byArtist = {};
+  for (const [name, artist] of Object.values(ICON_SOURCES)) (byArtist[artist] ??= []).push(name);
+  modal(`<h2>About and credits</h2>
+<p>Focus tree is a to-do list laid out like a strategy game's national focus tree. Your trees stay on this device; nothing is sent anywhere unless you export it.</p>
+<h3>Icons</h3>
+<p class="hint">From <a href="https://game-icons.net" target="_blank" rel="noopener">game-icons.net</a>, licensed under <a href="https://creativecommons.org/licenses/by/3.0/" target="_blank" rel="noopener">CC BY 3.0</a>. Artists: ${Object.keys(byArtist).map(esc).join(', ')}.</p>
+<details class="chg"><summary>Which icon is by whom</summary><ul>${Object.entries(byArtist).map(([a, n]) => `<li><b>${esc(a)}</b>: ${n.map(esc).join(', ')}</li>`).join('')}<li><b>Lorc</b>: crossed-swords (marks exclusive paths)</li></ul></details>
+<h3>Fonts</h3>
+<p class="hint">Oswald by Vernon Adams and Barlow Semi Condensed by Jeremy Tribby, both under the SIL Open Font License.</p>
+<h3>Sound and music</h3>
+<p class="hint">Made by the app itself with Web Audio.</p>
+<div class="acts"><button class="btn pri" data-m="close">Close</button></div>`);
+}
 
-function backupUI() {
-  modal(`<h2>Backup and restore</h2>
-<p class="hint">${esc(store.saved)}. Everything lives on this device only, so download a backup now and then.</p>
-<div class="acts"><button class="btn pri" id="bkDown">Download backup file</button><button class="btn" id="bkCopy">Copy as text</button></div>
-<h3>Restore</h3>
-<p class="hint">Pick a backup file or paste backup text. A backup from the old Life focus tree page works too. Restoring replaces everything on this device; Undo brings it back.</p>
-<input type="file" id="bkFile" accept=".json,application/json,text/plain">
-<textarea id="bkText" placeholder="Or paste backup text here" spellcheck="false"></textarea>
-<div id="bkMsg" class="hint" role="status"></div>
-<div class="acts"><button class="btn" id="bkLoad">Restore</button><button class="btn" data-m="close">Close</button></div>`);
-  $('bkDown').onclick = () => {
-    const a = document.createElement('a');
-    a.href = URL.createObjectURL(new Blob([exportText()], { type: 'application/json' }));
-    a.download = `focus-tree-${new Date().toISOString().slice(0, 10)}.json`;
-    a.click();
-    setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+/* ---------- import and export (plan milestones 3 and 4) ---------- */
+
+// Running inside the Android app (Capacitor) rather than a browser.
+const native = !!window.Capacitor?.isNativePlatform?.();
+const plugin = name => window.Capacitor?.Plugins?.[name];
+const LS = { device: 'focustree-device', exported: 'focustree-exported', since: 'focustree-since', snooze: 'focustree-remind-snooze' };
+const lsGet = k => { try { return localStorage.getItem(k); } catch { return null; } };
+const lsSet = (k, v) => { try { localStorage.setItem(k, v); } catch { /* ignore */ } };
+
+const guessDevice = () => (native || /Android/i.test(navigator.userAgent) ? 'Android phone' : /iPhone|iPad/i.test(navigator.userAgent) ? 'iPhone' : 'Laptop');
+const deviceName = () => lsGet(LS.device) || guessDevice();
+const exportText = () => JSON.stringify({ ...store.doc, device: deviceName() }, null, 1);
+const exportName = ext => `focus-tree-${new Date().toISOString().slice(0, 10)}.${ext}`;
+function markExported() { lsSet(LS.exported, new Date().toISOString()); $('reminder').hidden = true; }
+
+async function shareFile() {
+  const text = exportText();
+  if (native) {
+    // Android app: write the file to the cache folder, then open the system share sheet.
+    const { uri } = await plugin('Filesystem').writeFile({ path: exportName('json'), data: text, directory: 'CACHE', encoding: 'utf8' });
+    await plugin('Share').share({ title: 'Focus tree backup', files: [uri], dialogTitle: 'Send your focus tree' });
+    return true;
+  }
+  // Browsers only share some file types, so try .json first, then .txt.
+  for (const file of [new File([text], exportName('json'), { type: 'application/json' }), new File([text], exportName('txt'), { type: 'text/plain' })]) {
+    if (navigator.canShare?.({ files: [file] })) { await navigator.share({ files: [file], title: 'Focus tree backup' }); return true; }
+  }
+  return false;
+}
+function downloadFile() {
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([exportText()], { type: 'application/json' }));
+  a.download = exportName('json');
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+}
+async function copyText(text, msgEl) {
+  try { await navigator.clipboard.writeText(text); return true; }
+  catch {
+    $('ioText').value = text; $('ioText').select();
+    msgEl.textContent = 'Copying was blocked. The text is in the box below: select all and copy it by hand.';
+    return false;
+  }
+}
+
+function transferUI(prefill = '') {
+  const cur = tree();
+  modal(`<h2>Import and export</h2>
+<p class="hint">${esc(store.saved)}. Your trees live only on this device, so send a copy somewhere now and then.</p>
+<h3>Export</h3>
+<div class="row">${native || navigator.canShare ? '<button class="btn pri" id="ioShare">Share file</button>' : ''}${native ? '' : '<button class="btn" id="ioDown">Download file</button>'}<button class="btn" id="ioCopy">Copy as text</button></div>
+<label class="f"><span>This device's name (shown when the file is imported elsewhere)</span><input type="text" id="ioDevice" value="${esc(deviceName())}"></label>
+<h3>Copy for AI</h3>
+<p class="hint">Copies the tree with instructions. Paste it into any AI chat, write your request where it says so, then copy the AI's answer and import it below.</p>
+<div class="row"><select id="ioScope" aria-label="What to copy"><option value="tree">This tree: ${esc(cur.name)}</option><option value="all">All trees</option></select><button class="btn" id="ioAi">Copy for AI</button></div>
+<h3>Import</h3>
+<p class="hint">Pick a file, or paste a file's text or an AI's answer. A backup from the old Life focus tree page works too. You'll see what changes before anything happens.</p>
+<input type="file" id="ioFile" accept=".json,.txt,application/json,text/plain">
+<textarea id="ioText" placeholder="Or paste here" spellcheck="false"></textarea>
+<div id="ioMsg" class="hint" role="status"></div>
+<div class="acts"><button class="btn pri" id="ioCheck">Check and preview</button><button class="btn" data-m="close">Close</button></div>`);
+  $('ioText').value = prefill;
+  const msg = $('ioMsg');
+  $('ioDevice').onchange = e => lsSet(LS.device, e.target.value.trim() || guessDevice());
+  if ($('ioShare')) $('ioShare').onclick = async () => {
+    try { if (await shareFile()) { markExported(); msg.textContent = 'Shared.'; } else { downloadFile(); markExported(); msg.textContent = 'Sharing files is not available here, so the file was downloaded instead.'; } }
+    catch (e) { if (e?.name !== 'AbortError' && !/cancel/i.test(e?.message || '')) msg.textContent = 'Sharing failed: ' + (e?.message || e); }
   };
-  $('bkCopy').onclick = async () => {
-    try { await navigator.clipboard.writeText(exportText()); $('bkMsg').textContent = 'Copied.'; }
-    catch { $('bkText').value = exportText(); $('bkText').select(); $('bkMsg').textContent = 'Select all and copy it by hand.'; }
+  if ($('ioDown')) $('ioDown').onclick = () => { downloadFile(); markExported(); msg.textContent = 'Downloaded.'; };
+  $('ioCopy').onclick = async () => { if (await copyText(exportText(), msg)) { markExported(); msg.textContent = 'Copied. Paste it somewhere safe, or into the app on your other device.'; } };
+  $('ioAi').onclick = async () => {
+    const ids = $('ioScope').value === 'tree' ? [tree().id] : null;
+    if (await copyText(aiPrompt(store.doc, ids), msg)) msg.textContent = 'Copied. Paste it into an AI chat and replace "WRITE WHAT YOU WANT CHANGED HERE" with your request.';
   };
-  $('bkFile').onchange = async e => { const file = e.target.files[0]; if (file) $('bkText').value = await file.text(); };
-  $('bkLoad').onclick = () => {
-    const text = $('bkText').value.trim();
-    if (!text) { $('bkMsg').textContent = 'Pick a file or paste backup text first.'; return; }
-    const parsed = parseJson(text);
-    if (!parsed.ok) { $('bkMsg').textContent = parsed.error; return; }
+  $('ioFile').onchange = async e => { const f = e.target.files[0]; if (f) { $('ioText').value = await f.text(); msg.textContent = `Loaded ${f.name}.`; } };
+  $('ioCheck').onclick = () => {
+    const text = $('ioText').value.trim();
+    if (!text) { msg.textContent = 'Pick a file or paste something first.'; return; }
+    const parsed = parseImport(text);
+    if (!parsed.ok) { msg.textContent = parsed.error; return; }
     const { doc, errors, fixes } = normalize(parsed.value);
-    if (errors.length) { $('bkMsg').innerHTML = `<b>Can't restore this file:</b><ul>${errors.map(x => `<li>${esc(x)}</li>`).join('')}</ul>`; return; }
-    const n = doc.trees.reduce((a, t) => a + t.focuses.length, 0);
-    const restore = () => {
-      replaceDoc(doc);
-      ui.tab = doc.trees[0].id; ui.sel = null; ui.panel = null; views.clear(); saveUi(); renderAll(); showTree();
-      toast('Backup restored', `${doc.trees.length} trees, ${n} focuses.`);
-    };
-    ask('Replace everything?', `The backup has ${doc.trees.length} trees and ${n} focuses.${fixes.length ? `<br>Fixed on the way:<ul class="fixes">${fixes.map(x => `<li>${esc(x)}</li>`).join('')}</ul>` : ''}`, 'Restore', restore);
+    if (errors.length) { msg.innerHTML = `<b>This file can't be imported:</b><ul>${errors.map(x => `<li>${esc(x)}</li>`).join('')}</ul>`; return; }
+    previewUI(doc, fixes, text);
   };
 }
+
+function previewUI(incoming, fixes, text) {
+  const local = store.doc;
+  const inIds = new Set(incoming.trees.map(t => t.id));
+  const others = local.trees.filter(t => !inIds.has(t.id));
+  // A fresh device's untouched example tree is offered for removal by default.
+  let drop = others.length > 0 && others.every(isUntouchedExample);
+  const render = () => {
+    const opts = { dropMissing: drop };
+    const merged = mergeDocs(local, incoming, opts), replaced = replaceDocs(local, incoming, opts);
+    modal(importPreview({
+      incoming, local, older: isOlder(incoming, local), fixes: [...fixes, ...merged.fixes],
+      merge: diffDocs(local, merged.doc), replace: diffDocs(local, replaced.doc),
+      others: others.map(t => t.name), drop,
+    }));
+    if ($('impDrop')) $('impDrop').onchange = e => { drop = e.target.checked; render(); };
+    $('impBack').onclick = () => transferUI(text);
+    const apply = (result, label) => {
+      closeModal();
+      replaceDoc(result.doc);
+      if (!store.doc.trees.some(t => t.id === ui.tab)) ui.tab = store.doc.trees[0].id;
+      ui.sel = null; ui.panel = null; views.clear(); saveUi(); renderAll(); if (ui.view === 'tree') showTree();
+      toast(label, 'Undo brings back what was here before.');
+    };
+    $('impMerge').onclick = () => apply(merged, 'Merged');
+    $('impReplace').onclick = () => apply(replaced, 'Replaced');
+  };
+  render();
+}
+
+/* ---------- weekly backup reminder (plan: "Open questions and risks") ---------- */
+
+const DAY = 864e5;
+function checkReminder() {
+  const now = Date.now();
+  if (!lsGet(LS.since)) lsSet(LS.since, new Date(now).toISOString());
+  const changed = store.doc.savedAt, exported = lsGet(LS.exported);
+  const lastSafe = Date.parse(exported || lsGet(LS.since));
+  const due = changed && (!exported || exported < changed) && now - lastSafe > 7 * DAY && now > Number(lsGet(LS.snooze) || 0);
+  $('reminder').hidden = !due;
+  if (due) $('reminderText').textContent = exported ? 'No backup for over a week.' : 'You haven\'t backed up your trees yet.';
+}
+$('reminder').addEventListener('click', e => {
+  if (e.target.id === 'remindNow') transferUI();
+  if (e.target.id === 'remindLater') { lsSet(LS.snooze, String(Date.now() + 3 * DAY)); $('reminder').hidden = true; }
+});
 
 $('modal').addEventListener('click', e => { if (e.target === $('modal') || e.target.closest('[data-m="close"]')) closeModal(); });
 
 /* ---------- global keys, sounds, install, resize ---------- */
 
+// Closes whatever is on top: a dialog, the menu, then the sheet. False when nothing was open.
+function closeTop() {
+  if ($('modal').classList.contains('on')) closeModal();
+  else if (!$('menu').hidden) toggleMenu(false);
+  else if (ui.sel || ui.panel) closeSheet();
+  else return false;
+  return true;
+}
+// Android app: the back button closes what's open, and only then leaves the app.
+if (native) plugin('App')?.addListener('backButton', () => {
+  if (!closeTop()) plugin('App').minimizeApp().catch(() => plugin('App').exitApp());
+});
+
 document.addEventListener('keydown', e => {
-  if (e.key === 'Escape') {
-    if ($('modal').classList.contains('on')) closeModal();
-    else if (!$('menu').hidden) toggleMenu(false);
-    else if (ui.sel || ui.panel) closeSheet();
-    return;
-  }
+  if (e.key === 'Escape') { closeTop(); return; }
   if ((e.ctrlKey || e.metaKey) && e.key === 'z' && !/INPUT|TEXTAREA/.test(document.activeElement?.tagName)) { e.preventDefault(); $('undoBtn').click(); }
 });
 document.addEventListener('click', e => { if (e.target.closest('.btn,.ib,.icons button,.mini,.trow button,.swatches button')) play('click'); });
@@ -464,7 +603,10 @@ async function boot() {
   if (!store.doc.trees.some(t => t.id === ui.tab)) ui.tab = store.doc.trees[0].id;
   renderAll();
   if (ui.view === 'tree') showTree();
-  if ('serviceWorker' in navigator && location.protocol !== 'file:') navigator.serviceWorker.register('sw.js').catch(() => {});
+  checkReminder();
+  initMusic();
+  // The Android app ships its files inside the APK, so it needs no service worker.
+  if (!native && 'serviceWorker' in navigator && location.protocol !== 'file:') navigator.serviceWorker.register('sw.js').catch(() => {});
 }
 boot().catch(err => {
   document.body.insertAdjacentHTML('beforeend', `<p class="fatal">The app could not start: ${esc(err.message)}</p>`);
