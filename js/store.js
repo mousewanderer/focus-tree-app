@@ -1,0 +1,127 @@
+// App state, persistence and undo.
+//
+// The whole state is one focustree document (see format.js). Every change goes through
+// mutate(), which snapshots the document for undo, saves it (debounced) to IndexedDB,
+// and notifies subscribers so the UI re-renders.
+
+import { normalize } from './format.js';
+
+const DB_NAME = 'focustree', STORE = 'kv', KEY = 'doc';
+const UNDO_LIMIT = 60, COALESCE_MS = 1500, SAVE_DELAY = 300;
+
+export const store = { doc: null, undo: [], saved: 'Loading' };
+const listeners = new Set();
+let lastKey = '', lastAt = 0, saveTimer = null;
+
+export const subscribe = fn => listeners.add(fn);
+// kind: 'doc' when the document changed, 'saved' when only the save status changed.
+const emit = (kind = 'doc') => listeners.forEach(fn => fn(kind));
+
+/* ---------- IndexedDB, with localStorage as a fallback ---------- */
+
+let dbp = null;
+function db() {
+  dbp ??= new Promise((resolve, reject) => {
+    const r = indexedDB.open(DB_NAME, 1);
+    r.onupgradeneeded = () => r.result.createObjectStore(STORE);
+    r.onsuccess = () => resolve(r.result);
+    r.onerror = () => reject(r.error);
+  });
+  return dbp;
+}
+async function idbGet(key) {
+  const d = await db();
+  return new Promise((resolve, reject) => {
+    const r = d.transaction(STORE).objectStore(STORE).get(key);
+    r.onsuccess = () => resolve(r.result);
+    r.onerror = () => reject(r.error);
+  });
+}
+async function idbPut(key, value) {
+  const d = await db();
+  return new Promise((resolve, reject) => {
+    const tx = d.transaction(STORE, 'readwrite');
+    tx.objectStore(STORE).put(value, key);
+    tx.oncomplete = () => resolve();
+    tx.onerror = () => reject(tx.error);
+  });
+}
+
+async function readSaved() {
+  try { const v = await idbGet(KEY); if (v) return v; } catch { /* fall through */ }
+  try { const l = localStorage.getItem('focustree-doc'); if (l) return JSON.parse(l); } catch { /* none */ }
+  return null;
+}
+
+/** Loads the saved document, or the starter trees on first run. */
+export async function load() {
+  let saved = await readSaved();
+  if (saved) {
+    const { doc } = normalize(saved);
+    if (doc) saved = doc; else saved = null;
+  }
+  if (!saved) {
+    const res = await fetch('data/seed.json');
+    saved = await res.json();
+  }
+  store.doc = saved;
+  store.saved = 'Saved on this device';
+  // Ask the browser not to clear this site's storage when space runs low.
+  navigator.storage?.persist?.().catch(() => {});
+  emit();
+}
+
+function scheduleSave() {
+  store.saved = 'Saving';
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(flush, SAVE_DELAY);
+}
+
+export async function flush() {
+  clearTimeout(saveTimer);
+  saveTimer = null;
+  const doc = { ...store.doc, savedAt: new Date().toISOString() };
+  try {
+    await idbPut(KEY, doc);
+    store.saved = 'Saved on this device';
+  } catch {
+    try { localStorage.setItem('focustree-doc', JSON.stringify(doc)); store.saved = 'Saved on this device'; }
+    catch { store.saved = 'Not saved: storage is full or blocked'; }
+  }
+  emit('saved');
+}
+
+// Save right away when the app goes to the background (phones may kill it there).
+addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden' && saveTimer) flush(); });
+
+/* ---------- changes and undo ---------- */
+
+/**
+ * Applies fn(doc) as one change. Calls with the same key within 1.5 s share one undo step,
+ * so typing into a field undoes as a whole.
+ */
+export function mutate(fn, key = '') {
+  const now = Date.now();
+  if (!key || key !== lastKey || now - lastAt > COALESCE_MS) {
+    store.undo.push(JSON.stringify(store.doc));
+    if (store.undo.length > UNDO_LIMIT) store.undo.shift();
+  }
+  lastKey = key; lastAt = now;
+  fn(store.doc);
+  scheduleSave();
+  emit();
+}
+
+/** Replaces the whole document (restore, reset) as one undoable change. */
+export function replaceDoc(doc) {
+  mutate(() => { store.doc = doc; });
+}
+
+export function undo() {
+  if (!store.undo.length) return false;
+  store.doc = JSON.parse(store.undo.pop());
+  lastKey = '';
+  scheduleSave();
+  emit();
+  return true;
+}

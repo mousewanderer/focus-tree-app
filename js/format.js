@@ -1,0 +1,265 @@
+// The focustree file format (plan: "JSON file format") and converters.
+// Pure functions only: Node tests import this module directly.
+//
+// The app keeps its state in this format, so an export is the state itself.
+// The prototype ("Life focus tree.html") used short keys; fromPrototype/toPrototype map them 1:1.
+
+import { ICON_NAMES, DEFAULT_ICON } from './icons.js';
+
+export const FORMAT = 'focustree';
+export const VERSION = 1;
+export const PALETTE = ['#6e2626', '#5d4d1d', '#2e4450', '#2b3564', '#4a2b55', '#5a3a20', '#3a3f45'];
+const PROTOTYPE_VERSION = 6;
+
+/* ---------- prototype <-> focustree ---------- */
+
+export function fromPrototype(p) {
+  return {
+    format: FORMAT,
+    version: VERSION,
+    trees: p.trees.map(t => ({
+      id: t.id,
+      name: t.name,
+      color: t.c,
+      focuses: t.nodes.map(n => ({
+        id: n.id,
+        title: n.t,
+        icon: n.ic,
+        col: n.x,
+        row: n.y,
+        requires: [...n.req],
+        requireAny: !!n.any,
+        exclusiveWith: [...n.ex],
+        started: n.st === 'on',
+        description: n.d ?? '',
+        reward: n.r ?? '',
+        tasks: n.tasks.map(k => ({ text: k.t, done: !!k.done })),
+      })),
+    })),
+  };
+}
+
+export function toPrototype(doc) {
+  return {
+    v: PROTOTYPE_VERSION,
+    trees: doc.trees.map(t => ({
+      id: t.id,
+      name: t.name,
+      c: t.color,
+      nodes: t.focuses.map(f => ({
+        id: f.id,
+        t: f.title,
+        ic: f.icon,
+        x: f.col,
+        y: f.row,
+        req: [...f.requires],
+        any: !!f.requireAny,
+        ex: [...f.exclusiveWith],
+        st: f.started ? 'on' : 'idle',
+        d: f.description,
+        r: f.reward,
+        tasks: f.tasks.map(k => ({ t: k.text, done: !!k.done })),
+      })),
+    })),
+  };
+}
+
+/** 'focustree', 'prototype', or null for anything else. */
+export function detect(o) {
+  if (!o || typeof o !== 'object' || !Array.isArray(o.trees)) return null;
+  if (o.format === FORMAT) return 'focustree';
+  if (o.trees.every(t => t && Array.isArray(t.nodes))) return 'prototype';
+  return null;
+}
+
+/* ---------- reading text ---------- */
+
+/** JSON.parse that reports the line and column where reading failed. */
+export function parseJson(text) {
+  try {
+    return { ok: true, value: JSON.parse(text) };
+  } catch {
+    // Engines word (and sometimes omit) the error position differently, so find it ourselves.
+    const at = jsonErrorOffset(text);
+    if (at === null) return { ok: false, error: 'The file is not valid JSON.' };
+    const before = text.slice(0, at).split('\n');
+    return { ok: false, error: `The file is not valid JSON: reading stopped at line ${before.length}, column ${before[before.length - 1].length + 1}.` };
+  }
+}
+
+/** Offset of the first JSON syntax error in s, or null if s is valid JSON. */
+function jsonErrorOffset(s) {
+  let i = 0;
+  const NUM = /-?(0|[1-9]\d*)(\.\d+)?([eE][+-]?\d+)?/y;
+  const ws = () => { while (i < s.length && ' \t\n\r'.includes(s[i])) i++; };
+  const fail = () => { throw i; };
+  const string = () => {
+    i++;
+    while (i < s.length) {
+      const c = s[i];
+      if (c === '"') { i++; return; }
+      if (c === '\\') { i += 2; continue; }
+      if (c < ' ') fail();
+      i++;
+    }
+    fail();
+  };
+  const value = () => {
+    ws();
+    const c = s[i];
+    if (c === '{' || c === '[') {
+      const close = c === '{' ? '}' : ']';
+      i++; ws();
+      if (s[i] === close) { i++; return; }
+      for (;;) {
+        if (c === '{') { ws(); if (s[i] !== '"') fail(); string(); ws(); if (s[i] !== ':') fail(); i++; }
+        value(); ws();
+        if (s[i] === ',') { i++; continue; }
+        if (s[i] === close) { i++; return; }
+        fail();
+      }
+    }
+    if (c === '"') return string();
+    NUM.lastIndex = i;
+    const n = NUM.exec(s);
+    if (n) { i += n[0].length; return; }
+    for (const w of ['true', 'false', 'null']) if (s.startsWith(w, i)) { i += w.length; return; }
+    fail();
+  };
+  try { value(); ws(); if (i < s.length) fail(); return null; }
+  catch (e) { if (typeof e === 'number') return Math.min(e, s.length); throw e; }
+}
+
+/* ---------- checks before import (plan: "Checks before import") ---------- */
+
+const str = v => (typeof v === 'string' ? v : v == null ? '' : String(v));
+const idList = v => (Array.isArray(v) ? v.filter(x => typeof x === 'string' && x) : []);
+
+/**
+ * Accepts a focustree or prototype object and returns a clean focustree document.
+ * errors: problems that block the import (duplicate ids, requirement loops, unreadable shape).
+ * fixes:  problems repaired on the way (broken links dropped, exclusive links mirrored,
+ *         clashing grid spots moved, missing positions placed under their parent).
+ */
+export function normalize(input) {
+  const errors = [], fixes = [];
+  const kind = detect(input);
+  if (!kind) return { doc: null, errors: ['This is not a focus tree file: it needs a "trees" list.'], fixes };
+  const src = kind === 'prototype' ? fromPrototype(input) : input;
+
+  const doc = { format: FORMAT, version: VERSION, trees: [] };
+  if (src.savedAt) doc.savedAt = str(src.savedAt);
+  if (src.device) doc.device = str(src.device);
+
+  const treeIds = new Set();
+  src.trees.forEach((t, ti) => {
+    if (!t || typeof t !== 'object') { errors.push(`Tree ${ti + 1} is not an object.`); return; }
+    const tid = str(t.id).trim();
+    if (!tid) { errors.push(`Tree ${ti + 1} (${str(t.name) || 'no name'}) has no id.`); return; }
+    if (treeIds.has(tid)) { errors.push(`Two trees share the id "${tid}".`); return; }
+    treeIds.add(tid);
+    const tree = { id: tid, name: str(t.name) || tid, color: str(t.color) || PALETTE[ti % PALETTE.length], focuses: [] };
+    const where = `In ${tree.name}`;
+
+    const seen = new Map();
+    for (const [fi, f] of (Array.isArray(t.focuses) ? t.focuses : []).entries()) {
+      if (!f || typeof f !== 'object') { errors.push(`${where}, focus ${fi + 1} is not an object.`); continue; }
+      const id = str(f.id).trim();
+      if (!id) { errors.push(`${where}, focus ${fi + 1} (${str(f.title) || 'no title'}) has no id.`); continue; }
+      const title = str(f.title) || id;
+      if (seen.has(id)) { errors.push(`${where}, two focuses share the id "${id}": "${seen.get(id)}" and "${title}".`); continue; }
+      seen.set(id, title);
+      let icon = str(f.icon) || DEFAULT_ICON;
+      if (!ICON_NAMES.includes(icon)) { fixes.push(`${where}, "${title}" used the unknown icon "${icon}"; it now uses a star.`); icon = DEFAULT_ICON; }
+      const tasks = (Array.isArray(f.tasks) ? f.tasks : [])
+        .map(k => (typeof k === 'string' ? { text: k, done: false } : { text: str(k?.text), done: !!k?.done }))
+        .filter(k => k.text.trim());
+      if (!tasks.length) fixes.push(`${where}, "${title}" has no tasks, so it can't be completed until one is added.`);
+      tree.focuses.push({
+        id, title, icon,
+        col: Number.isInteger(f.col) && f.col >= 0 ? f.col : null,
+        row: Number.isInteger(f.row) && f.row >= 0 ? f.row : null,
+        requires: idList(f.requires),
+        requireAny: !!f.requireAny,
+        exclusiveWith: idList(f.exclusiveWith),
+        started: !!f.started,
+        description: str(f.description),
+        reward: str(f.reward),
+        tasks,
+      });
+    }
+
+    const m = new Map(tree.focuses.map(f => [f.id, f]));
+    // Broken and self links: drop them and say which.
+    for (const f of tree.focuses) {
+      for (const key of ['requires', 'exclusiveWith']) {
+        const keep = [];
+        for (const id of new Set(f[key])) {
+          if (id === f.id) fixes.push(`${where}, "${f.title}" linked to itself; the link was dropped.`);
+          else if (!m.has(id)) fixes.push(`${where}, "${f.title}" pointed to a missing focus "${id}"; the link was dropped.`);
+          else keep.push(id);
+        }
+        f[key] = keep;
+      }
+    }
+    // Exclusive links hold on both sides.
+    for (const f of tree.focuses) for (const id of f.exclusiveWith) {
+      const o = m.get(id);
+      if (!o.exclusiveWith.includes(f.id)) { o.exclusiveWith.push(f.id); fixes.push(`${where}, the exclusive link between "${f.title}" and "${o.title}" was only on one side; it now holds on both.`); }
+    }
+    const loop = findLoop(tree.focuses);
+    if (loop) errors.push(`${where}, the requirements form a loop: ${loop.map(id => `"${m.get(id).title}"`).join(' → ')}.`);
+    else placeFocuses(tree, m, where, fixes);
+    doc.trees.push(tree);
+  });
+
+  if (!doc.trees.length && !errors.length) errors.push('The file has no trees.');
+  return { doc: errors.length ? null : doc, errors, fixes };
+}
+
+/** Returns the ids along a requirement loop (first id repeated at the end), or null. */
+export function findLoop(focuses) {
+  const m = new Map(focuses.map(f => [f.id, f]));
+  const state = new Map(); // 1 = on the current path, 2 = finished
+  const path = [];
+  const visit = id => {
+    state.set(id, 1); path.push(id);
+    for (const p of m.get(id)?.requires || []) {
+      if (!m.has(p)) continue;
+      if (state.get(p) === 1) return [...path.slice(path.indexOf(p)), p];
+      if (!state.get(p)) { const found = visit(p); if (found) return found; }
+    }
+    state.set(id, 2); path.pop();
+    return null;
+  };
+  for (const f of focuses) if (!state.get(f.id)) { const found = visit(f.id); if (found) return found; }
+  return null;
+}
+
+function placeFocuses(tree, m, where, fixes) {
+  const taken = new Set();
+  const free = (x, y) => { while (taken.has(x + ',' + y)) x++; return [x, y]; };
+  for (const f of tree.focuses) {
+    if (f.col === null || f.row === null) continue;
+    const key = f.col + ',' + f.row;
+    if (taken.has(key)) {
+      [f.col, f.row] = free(f.col, f.row);
+      fixes.push(`${where}, "${f.title}" shared a grid spot with another focus; it moved to column ${f.col}, row ${f.row}.`);
+    }
+    taken.add(f.col + ',' + f.row);
+  }
+  // Missing positions: under the first placed parent, else on the top row. Parents go first.
+  const pending = tree.focuses.filter(f => f.col === null || f.row === null);
+  while (pending.length) {
+    const i = Math.max(0, pending.findIndex(f => f.requires.every(id => m.get(id).col !== null)));
+    const f = pending.splice(i, 1)[0];
+    const parent = f.requires.map(id => m.get(id)).find(p => p.col !== null);
+    [f.col, f.row] = parent ? free(parent.col, parent.row + 1) : free(0, 0);
+    taken.add(f.col + ',' + f.row);
+  }
+}
+
+/** A blank focus, as edit mode creates it. */
+export function newFocus(id, col, row, parentId) {
+  return { id, title: 'New focus', icon: 'target', col, row, requires: parentId ? [parentId] : [], requireAny: false, exclusiveWith: [], started: false, description: '', reward: '', tasks: [{ text: 'First task', done: false }] };
+}

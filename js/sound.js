@@ -1,0 +1,76 @@
+// Game-style sound effects, synthesised with Web Audio (no audio files). Off by default (plan v1).
+
+const KEY = 'focustree-sound';
+export const SND = { sfx: false, vol: 0.6 };
+try { Object.assign(SND, JSON.parse(localStorage.getItem(KEY) || '{}')); } catch { /* defaults */ }
+export const saveSound = () => { try { localStorage.setItem(KEY, JSON.stringify(SND)); } catch { /* ignore */ } };
+
+let AC = null, out, nbuf = null;
+function ac() {
+  if (!AC) {
+    const C = window.AudioContext || window.webkitAudioContext;
+    if (!C) return null;
+    try { AC = new C(); } catch { return null; }
+    const comp = AC.createDynamicsCompressor();
+    comp.connect(AC.destination);
+    out = AC.createGain(); out.gain.value = SND.vol; out.connect(comp);
+  }
+  if (AC.state === 'suspended') AC.resume().catch(() => {});
+  return AC;
+}
+export function setVolume(v) { SND.vol = v; if (out) out.gain.value = v; saveSound(); }
+
+const now = () => AC.currentTime + 0.01, hz = n => 440 * 2 ** ((n - 69) / 12);
+function noise() {
+  if (!nbuf) {
+    nbuf = AC.createBuffer(1, AC.sampleRate * 2, AC.sampleRate);
+    const d = nbuf.getChannelData(0);
+    for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+  }
+  return nbuf;
+}
+function burst(t, dur, f0, q, gain, type) {
+  const s = AC.createBufferSource(); s.buffer = noise();
+  const f = AC.createBiquadFilter(); f.type = type || 'bandpass'; f.frequency.value = f0; f.Q.value = q;
+  const g = AC.createGain(); g.gain.setValueAtTime(gain, t); g.gain.exponentialRampToValueAtTime(0.001, t + dur);
+  s.connect(f); f.connect(g); g.connect(out); s.start(t, Math.random()); s.stop(t + dur + 0.05);
+}
+function tone(t, fq, dur, type, gain, cut, att = 0.02) {
+  const o = AC.createOscillator(); o.type = type; o.frequency.value = fq;
+  const f = AC.createBiquadFilter(); f.type = 'lowpass';
+  f.frequency.setValueAtTime(cut * 0.35, t); f.frequency.linearRampToValueAtTime(cut, t + att + 0.1);
+  const g = AC.createGain(); g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(gain, t + att);
+  g.gain.setValueAtTime(gain, t + Math.max(att, dur * 0.55)); g.gain.exponentialRampToValueAtTime(0.001, t + dur);
+  o.connect(f); f.connect(g); g.connect(out); o.start(t); o.stop(t + dur + 0.05);
+}
+function drum(t, fq, gain) {
+  const o = AC.createOscillator(); o.type = 'sine';
+  o.frequency.setValueAtTime(fq * 2.4, t); o.frequency.exponentialRampToValueAtTime(fq, t + 0.09);
+  const g = AC.createGain(); g.gain.setValueAtTime(gain, t); g.gain.exponentialRampToValueAtTime(0.001, t + 1);
+  o.connect(g); g.connect(out); o.start(t); o.stop(t + 1.05);
+  burst(t, 0.12, 300, 0.7, gain * 0.35, 'lowpass');
+}
+function brass(t, notes, dur, gain) {
+  notes.forEach(n => { const f = hz(n); tone(t, f, dur, 'sawtooth', gain, 2000, 0.06); tone(t, f * 1.004, dur, 'sawtooth', gain * 0.55, 1600, 0.08); });
+}
+
+const SFX = {
+  click() { burst(now(), 0.035, 2600, 1.4, 0.3); },
+  tab() { const t = now(); burst(t, 0.09, 600, 0.6, 0.3, 'lowpass'); burst(t + 0.04, 0.05, 1800, 1, 0.15); },
+  select() { const t = now(); burst(t, 0.05, 1100, 0.9, 0.22); drum(t, 85, 0.22); },
+  tick() { const t = now(); burst(t, 0.03, 3400, 2, 0.35); burst(t + 0.07, 0.05, 1500, 1.5, 0.3); drum(t + 0.07, 120, 0.12); },
+  untick() { burst(now(), 0.06, 900, 1, 0.22); },
+  start() { const t = now(); drum(t, 52, 0.6); burst(t, 0.3, 2200, 0.5, 0.12, 'highpass'); brass(t + 0.05, [43, 50, 55], 0.95, 0.06); },
+  closed() { const t = now(); drum(t, 41, 0.7); tone(t, hz(38), 1.3, 'sawtooth', 0.07, 500); tone(t, hz(39), 1.3, 'sawtooth', 0.05, 500); },
+  complete() {
+    const t = now();
+    for (let i = 0; i < 12; i++) burst(t + i * 0.04, 0.06, 2600, 0.7, 0.08 + i * 0.02, 'highpass');
+    drum(t + 0.5, 49, 0.85); brass(t + 0.5, [50, 57, 62, 66], 0.7, 0.05);
+    drum(t + 1.15, 43, 0.9); brass(t + 1.15, [43, 55, 59, 62, 67], 1.9, 0.05);
+  },
+};
+
+export function play(name, force = false) {
+  if ((!SND.sfx && !force) || !ac()) return;
+  try { SFX[name](); } catch { /* audio is optional */ }
+}

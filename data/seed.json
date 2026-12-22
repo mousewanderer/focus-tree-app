@@ -1,0 +1,178 @@
+{
+ "format": "focustree",
+ "version": 1,
+ "trees": [
+  {
+   "id": "start",
+   "name": "Getting started",
+   "color": "#2e4450",
+   "focuses": [
+    {
+     "id": "basics",
+     "title": "Learn the basics",
+     "icon": "flag",
+     "col": 1,
+     "row": 0,
+     "requires": [],
+     "requireAny": false,
+     "exclusiveWith": [],
+     "started": false,
+     "description": "Each medal is a focus. Finish every task inside it to complete it and unlock the focuses below.",
+     "reward": "Unlocks the next two focuses.",
+     "tasks": [
+      {
+       "text": "Tap this focus to open it",
+       "done": false
+      },
+      {
+       "text": "Tick a task: the focus starts by itself",
+       "done": false
+      },
+      {
+       "text": "Tick the last task to complete the focus",
+       "done": false
+      }
+     ]
+    },
+    {
+     "id": "opennow",
+     "title": "Use the Open now list",
+     "icon": "chart",
+     "col": 0,
+     "row": 1,
+     "requires": [
+      "basics"
+     ],
+     "requireAny": false,
+     "exclusiveWith": [],
+     "started": false,
+     "description": "Open now lists every focus you can work on, across all trees, so you can tick tasks without the tree.",
+     "reward": "Quick ticking from one list.",
+     "tasks": [
+      {
+       "text": "Tap Open now at the bottom of the screen",
+       "done": false
+      },
+      {
+       "text": "Tick a task straight from the list",
+       "done": false
+      }
+     ]
+    },
+    {
+     "id": "path",
+     "title": "Pick your start",
+     "icon": "pin",
+     "col": 2,
+     "row": 1,
+     "requires": [
+      "basics"
+     ],
+     "requireAny": false,
+     "exclusiveWith": [],
+     "started": false,
+     "description": "The two focuses below are joined by a red line: starting one closes the other.",
+     "reward": "Opens both starting paths.",
+     "tasks": [
+      {
+       "text": "Read the two focuses below",
+       "done": false
+      },
+      {
+       "text": "Decide which one fits you",
+       "done": false
+      }
+     ]
+    },
+    {
+     "id": "own",
+     "title": "Build your own tree",
+     "icon": "wrench",
+     "col": 1,
+     "row": 2,
+     "requires": [
+      "path"
+     ],
+     "requireAny": false,
+     "exclusiveWith": [
+      "restore"
+     ],
+     "started": false,
+     "description": "Edit mode adds, moves and deletes focuses, tasks, icons and links. Drag a focus to move it.",
+     "reward": "A tree of your own.",
+     "tasks": [
+      {
+       "text": "Tap Edit at the top",
+       "done": false
+      },
+      {
+       "text": "Add a focus and give it a title",
+       "done": false
+      },
+      {
+       "text": "Add tasks to it, then tap Done",
+       "done": false
+      }
+     ]
+    },
+    {
+     "id": "restore",
+     "title": "Restore a backup",
+     "icon": "folder",
+     "col": 3,
+     "row": 2,
+     "requires": [
+      "path"
+     ],
+     "requireAny": false,
+     "exclusiveWith": [
+      "own"
+     ],
+     "started": false,
+     "description": "Bring trees from another device or from the old Life focus tree page. Restoring replaces what is here; Undo brings it back.",
+     "reward": "Your trees on this device.",
+     "tasks": [
+      {
+       "text": "Open the menu (⋮) and choose Backup and restore",
+       "done": false
+      },
+      {
+       "text": "Pick your backup file or paste its text",
+       "done": false
+      },
+      {
+       "text": "Press Restore",
+       "done": false
+      }
+     ]
+    },
+    {
+     "id": "keep",
+     "title": "Keep it safe",
+     "icon": "shield",
+     "col": 2,
+     "row": 3,
+     "requires": [
+      "own",
+      "restore"
+     ],
+     "requireAny": true,
+     "exclusiveWith": [],
+     "started": false,
+     "description": "Everything lives on this device only. A backup file now and then means nothing is lost.",
+     "reward": "Nothing lost if the phone is.",
+     "tasks": [
+      {
+       "text": "Download a backup file from the menu",
+       "done": false
+      },
+      {
+       "text": "Install the app from the menu or the browser",
+       "done": false
+      }
+     ]
+    }
+   ]
+  }
+ ]
+}
