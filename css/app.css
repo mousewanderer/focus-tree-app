@@ -35,6 +35,9 @@ button { cursor: pointer; }
 .ib.txt { font-family: var(--head); font-size: 15px; }
 .ib[aria-pressed=true] { background: #7a5c1f; border-color: var(--gold); }
 .ib:disabled { opacity: .4; }
+.ib.snd .on, .ib.snd[aria-pressed=true] .off { display: none; }
+.ib.snd[aria-pressed=true] .on { display: inline; }
+.ib.snd[aria-pressed=true] { background: #2a2d23; border-color: var(--gold); color: var(--gold); }
 .hint { color: var(--dim); font-size: 15px; }
 .bar { height: 8px; background: #11130f; border: 1px solid #4b4733; }
 .bar i { display: block; height: 100%; background: linear-gradient(90deg, var(--gold2), var(--gold)); }

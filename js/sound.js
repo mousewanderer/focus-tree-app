@@ -1,8 +1,9 @@
-// Game-style sound effects, synthesised with Web Audio (no audio files). Off by default (plan v1).
+// Game-style sound effects, synthesised with Web Audio (no audio files). On by default: the user chose
+// this over the plan's silent v1. Music stays off until picked.
 // Also owns the shared AudioContext that music.js plays through.
 
 const KEY = 'focustree-sound';
-export const SND = { sfx: false, vol: 0.6, music: 'off', mvol: 0.5 };
+export const SND = { sfx: true, vol: 0.6, music: 'off', mvol: 0.5 };
 try { Object.assign(SND, JSON.parse(localStorage.getItem(KEY) || '{}')); } catch { /* defaults */ }
 export const saveSound = () => { try { localStorage.setItem(KEY, JSON.stringify(SND)); } catch { /* ignore */ } };
 
@@ -74,6 +75,22 @@ function brass(t, notes, dur, gain) {
   notes.forEach(n => { const f = hz(n); tone(t, f, dur, 'sawtooth', gain, 2000, 0.06); tone(t, f * 1.004, dur, 'sawtooth', gain * 0.55, 1600, 0.08); });
 }
 
+// A falling sweep of noise, high to low.
+function whoosh(t, dur) {
+  const s = AC.createBufferSource(); s.buffer = noise();
+  const f = AC.createBiquadFilter(); f.type = 'bandpass'; f.Q.value = 1.2;
+  f.frequency.setValueAtTime(5000, t); f.frequency.exponentialRampToValueAtTime(500, t + dur);
+  const g = AC.createGain(); g.gain.setValueAtTime(0.001, t); g.gain.exponentialRampToValueAtTime(0.22, t + dur * 0.8); g.gain.exponentialRampToValueAtTime(0.001, t + dur + 0.03);
+  s.connect(f); f.connect(g); g.connect(out); s.start(t, Math.random()); s.stop(t + dur + 0.1);
+}
+// A heavy stamp landing: low body, a dull slap and a short metallic ring.
+function thud(t) {
+  drum(t, 46, 0.95);
+  burst(t, 0.09, 900, 0.8, 0.5, 'lowpass');
+  burst(t, 0.18, 3200, 6, 0.12);
+  tone(t, hz(86), 0.5, 'triangle', 0.035, 6000, 0.002);
+}
+
 const SFX = {
   click() { burst(now(), 0.035, 2600, 1.4, 0.3); },
   tab() { const t = now(); burst(t, 0.09, 600, 0.6, 0.3, 'lowpass'); burst(t + 0.04, 0.05, 1800, 1, 0.15); },
@@ -82,11 +99,14 @@ const SFX = {
   untick() { burst(now(), 0.06, 900, 1, 0.22); },
   start() { const t = now(); drum(t, 52, 0.6); burst(t, 0.3, 2200, 0.5, 0.12, 'highpass'); brass(t + 0.05, [43, 50, 55], 0.95, 0.06); },
   closed() { const t = now(); drum(t, 41, 0.7); tone(t, hz(38), 1.3, 'sawtooth', 0.07, 500); tone(t, hz(39), 1.3, 'sawtooth', 0.05, 500); },
+  // Lines up with the .node.stamp animation: a whoosh while the medal drops, a thud as it lands
+  // (about 0.27 s in), then the brass fanfare.
   complete() {
     const t = now();
-    for (let i = 0; i < 12; i++) burst(t + i * 0.04, 0.06, 2600, 0.7, 0.08 + i * 0.02, 'highpass');
-    drum(t + 0.5, 49, 0.85); brass(t + 0.5, [50, 57, 62, 66], 0.7, 0.05);
-    drum(t + 1.15, 43, 0.9); brass(t + 1.15, [43, 55, 59, 62, 67], 1.9, 0.05);
+    whoosh(t, 0.26);
+    thud(t + 0.27);
+    brass(t + 0.55, [50, 57, 62, 66], 0.6, 0.05); drum(t + 0.55, 49, 0.5);
+    brass(t + 1.05, [43, 55, 59, 62, 67], 1.9, 0.055); drum(t + 1.05, 43, 0.8);
   },
 };
 

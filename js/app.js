@@ -241,6 +241,14 @@ function setPos(t, f, col, row) {
 /* ---------- events: header, tabs, views ---------- */
 
 $('undoBtn').onclick = () => { if (undo() && ui.sel && !focus()) ui.sel = null; };
+// Speaker in the top bar: sound effects on or off in one tap (music lives in the menu's Sound and music).
+const sndState = () => $('sndBtn').setAttribute('aria-pressed', SND.sfx);
+$('sndBtn').onclick = () => {
+  SND.sfx = !SND.sfx; saveSound(); sndState();
+  if (SND.sfx) { play('start'); toast('Sound effects on', 'Music is under the menu: Sound and music.'); }
+  else toast('Sound effects off');
+};
+sndState();
 $('editBtn').onclick = () => {
   ui.edit = !ui.edit; ui.panel = null;
   if (ui.edit && ui.view !== 'tree') { switchView('tree'); ui.edit = true; }
@@ -410,7 +418,7 @@ function soundUI() {
     $('mbox').querySelectorAll('[data-st]').forEach(x => x.setAttribute('aria-checked', x === b));
   };
   $('sMvol').oninput = e => setMusicVolume(+e.target.value);
-  $('sSfx').onchange = e => { SND.sfx = e.target.checked; saveSound(); };
+  $('sSfx').onchange = e => { SND.sfx = e.target.checked; saveSound(); sndState(); };
   $('sVol').oninput = e => setVolume(+e.target.value);
   $('sTest').onclick = () => play('complete', true);
 }
