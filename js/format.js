@@ -152,6 +152,13 @@ function jsonErrorOffset(s) {
 /* ---------- checks before import (plan: "Checks before import") ---------- */
 
 const str = v => (typeof v === 'string' ? v : v == null ? '' : String(v));
+const isTime = v => typeof v === 'string' && !Number.isNaN(Date.parse(v));
+/** True for a real calendar date written YYYY-MM-DD, the form a focus's "due" uses. */
+export function isDay(s) {
+  if (typeof s !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(s)) return false;
+  const [y, m, d] = s.split('-').map(Number), t = new Date(Date.UTC(y, m - 1, d));
+  return t.getUTCFullYear() === y && t.getUTCMonth() === m - 1 && t.getUTCDate() === d;
+}
 const idList = v => (Array.isArray(v) ? v.filter(x => typeof x === 'string' && x) : []);
 
 /**
@@ -159,6 +166,7 @@ const idList = v => (Array.isArray(v) ? v.filter(x => typeof x === 'string' && x
  * errors: problems that block the import (duplicate ids, requirement loops, unreadable shape).
  * fixes:  problems repaired on the way (broken links dropped, exclusive links mirrored,
  *         clashing grid spots moved, missing positions placed under their parent).
+ * Optional keys are kept only when valid: a ticked task's "doneAt" time, a focus's "due" date.
  */
 export function normalize(input) {
   const errors = [], fixes = [];
@@ -191,8 +199,15 @@ export function normalize(input) {
       let icon = str(f.icon) || DEFAULT_ICON;
       if (!ICON_NAMES.includes(icon)) { fixes.push(`${where}, "${title}" used the unknown icon "${icon}"; it now uses a star.`); icon = DEFAULT_ICON; }
       const tasks = (Array.isArray(f.tasks) ? f.tasks : [])
-        .map(k => (typeof k === 'string' ? { text: k, done: false } : { text: str(k?.text), done: !!k?.done }))
+        .map(k => {
+          if (typeof k === 'string') return { text: k, done: false };
+          const out = { text: str(k?.text), done: !!k?.done };
+          if (out.done && isTime(k.doneAt)) out.doneAt = k.doneAt;
+          return out;
+        })
         .filter(k => k.text.trim());
+      const due = str(f.due).trim();
+      if (due && !isDay(due)) fixes.push(`${where}, "${title}" had a due date that isn't a date ("${due}"); it was dropped.`);
       if (!tasks.length) fixes.push(`${where}, "${title}" has no tasks, so it can't be completed until one is added.`);
       tree.focuses.push({
         id, title, icon,
@@ -205,6 +220,7 @@ export function normalize(input) {
         description: str(f.description),
         reward: str(f.reward),
         tasks,
+        ...(isDay(due) ? { due } : {}), // last, where the app adds it, so key order matches
       });
     }
 

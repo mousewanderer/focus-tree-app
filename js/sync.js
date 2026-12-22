@@ -5,7 +5,8 @@
 // caller asks to drop them, so importing a one-tree file never wipes the other trees.
 //   merge:   focuses matched by id. Content (titles, links, task list) comes from whichever
 //            file changed last (doc.savedAt). Progress is a union: a task ticked on either
-//            side stays ticked, a focus started on either side stays started.
+//            side stays ticked (with the earlier tick time), a focus started on either side
+//            stays started.
 //            Focuses only on this device are kept; focuses only in the file are added.
 //   replace: each tree in the file becomes exactly the file's version.
 
@@ -18,12 +19,19 @@ const taskKey = t => t.text.trim().toLowerCase();
 /** True when the incoming file's last change is older than this device's. */
 export const isOlder = (incoming, local) => !!(incoming.savedAt && local.savedAt && incoming.savedAt < local.savedAt);
 
+// A ticked task keeps the earlier of the two tick times, so stats count it once, on the day it was done.
+const earlier = (a, b) => (!a ? b : !b ? a : Date.parse(a) <= Date.parse(b) ? a : b);
+const tick = (text, done, at) => (done && at ? { text, done, doneAt: at } : { text, done });
+
 function mergeFocus(win, lose) {
-  const loseDone = new Set(lose.tasks.filter(k => k.done).map(taskKey));
-  const tasks = win.tasks.map(k => ({ text: k.text, done: k.done || loseDone.has(taskKey(k)) }));
+  const loseDone = new Map(lose.tasks.filter(k => k.done).map(k => [taskKey(k), k.doneAt || '']));
+  const tasks = win.tasks.map(k => {
+    const other = loseDone.get(taskKey(k));
+    return tick(k.text, k.done || other !== undefined, earlier(k.done ? k.doneAt : '', other));
+  });
   // A task ticked on the other side survives even if this side renamed or removed it.
   const have = new Set(tasks.map(taskKey));
-  for (const k of lose.tasks) if (k.done && !have.has(taskKey(k))) tasks.push({ text: k.text, done: true });
+  for (const k of lose.tasks) if (k.done && !have.has(taskKey(k))) tasks.push(tick(k.text, true, k.doneAt));
   return { ...clone(win), started: win.started || lose.started, tasks };
 }
 
@@ -107,26 +115,40 @@ export const isUntouchedExample = t => t.id === 'start' && t.focuses.every(f => 
 
 /* ---------- Copy for AI ---------- */
 
-/** Instruction block plus the JSON, ready to paste into any AI chat. */
-export function aiPrompt(doc, treeIds) {
+const ASK_HERE = 'WRITE WHAT YOU WANT CHANGED HERE';
+
+/** Ready-made requests for Copy for AI. The first leaves a line for the person to fill in. */
+export const AI_REQUESTS = [
+  { id: 'own', label: 'My own request (I\u2019ll write it in the chat)', text: ASK_HERE },
+  { id: 'organize', label: 'Organize the layout', text: 'Organize the layout of each tree. Change only "col" and "row": put every focus at least one row below everything it requires, keep each branch in its own columns, place parents above the middle of their children, avoid lines crossing where you can, and close up empty rows and columns. Keep each tree at most 7 columns wide. Change nothing else.' },
+  { id: 'split', label: 'Split big tasks into smaller ones', text: 'Where a task is vague or too big to do in one sitting, replace it with 2 to 4 concrete tasks that each start with a verb. Leave ticked tasks exactly as they are, and keep every focus\u2019s id, links and position.' },
+  { id: 'next', label: 'Suggest what comes next', text: 'Add 3 to 5 new focuses that follow on from the ones I have completed or started, each with 2 to 4 tasks. Place them below the focuses they require, without moving the existing focuses.' },
+  { id: 'tidy', label: 'Tidy the wording', text: 'Tidy the wording: fix spelling, make titles short (2 to 5 words), start every task with a verb, and fill in a one-line "description" and "reward" where they are empty. Don\u2019t change ids, links, positions, or which tasks are ticked.' },
+];
+
+/** Instruction block plus the JSON, ready to paste into any AI chat. `request` replaces the fill-in line. */
+export function aiPrompt(doc, treeIds, request = ASK_HERE) {
   const trees = treeIds ? doc.trees.filter(t => treeIds.includes(t.id)) : doc.trees;
   const file = { format: 'focustree', version: 1, trees };
   return `I use a to-do app called Focus tree. It works like a strategy-game focus tree: each focus holds a checklist of tasks, and finishing every task completes the focus and unlocks the focuses that require it. Below is my file. Please change it as I ask and reply with ONLY the complete JSON file, in one code block, with no explanation.
 
 Rules for the file:
-- Keep every existing "id" exactly as it is. Ids link focuses together and carry my progress.
-- Keep every "done" and "started" value as it is unless I ask you to change it.
+- Reply with the whole file: every tree and every focus I sent, including the ones you didn't change. Leave a focus out only if I ask you to delete it.
+- Never change an "id", not even to match a new title. To rename a focus, change only its "title". Ids link focuses together and carry my progress.
+- Keep every "done", "doneAt" and "started" value exactly as it is unless I ask you to change it. Never add "doneAt" yourself.
+- Keep the focuses in the order I sent them. Put each new focus after the focuses it requires.
 - Each new focus needs a new short id (lowercase letters, digits or dashes, unique within its tree), a "title", and at least one task.
-- "tasks" is a list of { "text": "...", "done": false }.
+- "tasks" is a list of { "text": "...", "done": false }. Each task is one action and starts with a verb.
 - "requires" lists the ids that must be completed first; [] means it is open from the start. "requireAny": true means any one of them is enough.
 - "exclusiveWith" lists ids that get closed when this focus is started. Put the link on both focuses.
-- "col" and "row" place the focus on a grid; row 0 is the top and children usually sit one row below their parent. Two focuses can't share a spot. You may leave col and row out and the app will place the focus under its parent.
+- "col" and "row" place the focus on a grid. Row 0 is the top, and a focus sits at least one row below everything it requires. Two focuses can't share a spot. Keep each tree at most 7 columns wide so it fits a phone screen; if a tree would grow past about 30 focuses, put the new part in a new tree instead.
+- "due" is optional: a date written as YYYY-MM-DD. Keep existing due dates unless I ask you to change them.
 - "icon" must be one of: ${ICON_NAMES.join(', ')}.
 - "description" and "reward" are short plain-text lines. "reward" says what finishing the focus brings.
 - To add a whole new tree, add an object to "trees" with a new "id", a "name" and its "focuses".
-- Keep "format": "focustree" and "version": 1 at the top.
+- Keep "format": "focustree" and "version": 1 at the top. Write plain JSON: no comments and no trailing commas.
 
-My request: WRITE WHAT YOU WANT CHANGED HERE
+My request: ${request}
 
 \`\`\`json
 ${JSON.stringify(file, null, 1)}

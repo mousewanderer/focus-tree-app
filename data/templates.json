@@ -1,0 +1,1094 @@
+{
+ "format": "focustree",
+ "version": 1,
+ "trees": [
+  {
+   "id": "internship",
+   "name": "Internship",
+   "color": "#2b3564",
+   "about": "From requirements to a signed certificate, with a choice between the school’s placement and finding your own.",
+   "focuses": [
+    {
+     "id": "reqs",
+     "title": "Get your requirements",
+     "icon": "folder",
+     "col": 2,
+     "row": 0,
+     "requires": [],
+     "requireAny": false,
+     "exclusiveWith": [],
+     "started": false,
+     "description": "Gather the papers every company and school will ask for.",
+     "reward": "Opens both ways to find a placement.",
+     "tasks": [
+      {
+       "text": "Get the endorsement letter from your school",
+       "done": false
+      },
+      {
+       "text": "Update your resume",
+       "done": false
+      },
+      {
+       "text": "Get a medical certificate",
+       "done": false
+      },
+      {
+       "text": "Ask how many hours you must complete",
+       "done": false
+      }
+     ]
+    },
+    {
+     "id": "school",
+     "title": "Take the school’s placement",
+     "icon": "cap",
+     "col": 1,
+     "row": 1,
+     "requires": [
+      "reqs"
+     ],
+     "requireAny": false,
+     "exclusiveWith": [
+      "own"
+     ],
+     "started": false,
+     "description": "Apply through your school’s partner companies.",
+     "reward": "A placement with a school partner.",
+     "tasks": [
+      {
+       "text": "Ask the coordinator for the partner list",
+       "done": false
+      },
+      {
+       "text": "Pick your top three",
+       "done": false
+      },
+      {
+       "text": "Submit the application form",
+       "done": false
+      }
+     ]
+    },
+    {
+     "id": "own",
+     "title": "Find your own company",
+     "icon": "building",
+     "col": 3,
+     "row": 1,
+     "requires": [
+      "reqs"
+     ],
+     "requireAny": false,
+     "exclusiveWith": [
+      "school"
+     ],
+     "started": false,
+     "description": "Apply directly to companies you choose.",
+     "reward": "A placement you picked yourself.",
+     "tasks": [
+      {
+       "text": "List five companies near you",
+       "done": false
+      },
+      {
+       "text": "Send your resume to each",
+       "done": false
+      },
+      {
+       "text": "Follow up after a week",
+       "done": false
+      }
+     ]
+    },
+    {
+     "id": "placed",
+     "title": "Land the placement",
+     "icon": "pin",
+     "col": 2,
+     "row": 2,
+     "requires": [
+      "school",
+      "own"
+     ],
+     "requireAny": true,
+     "exclusiveWith": [],
+     "started": false,
+     "description": "Turn an application into a signed agreement.",
+     "reward": "Your first day is set.",
+     "tasks": [
+      {
+       "text": "Go to the interview",
+       "done": false
+      },
+      {
+       "text": "Sign the agreement",
+       "done": false
+      },
+      {
+       "text": "Get your schedule and your supervisor’s name",
+       "done": false
+      }
+     ]
+    },
+    {
+     "id": "week1",
+     "title": "Settle in",
+     "icon": "people",
+     "col": 1,
+     "row": 3,
+     "requires": [
+      "placed"
+     ],
+     "requireAny": false,
+     "exclusiveWith": [],
+     "started": false,
+     "description": "Get to know the people and the work.",
+     "reward": "You know who to ask and what to do.",
+     "tasks": [
+      {
+       "text": "Meet your supervisor and team",
+       "done": false
+      },
+      {
+       "text": "Learn the tools they use",
+       "done": false
+      },
+      {
+       "text": "Start a daily log",
+       "done": false
+      }
+     ]
+    },
+    {
+     "id": "hours",
+     "title": "Track your hours",
+     "icon": "chart",
+     "col": 3,
+     "row": 3,
+     "requires": [
+      "placed"
+     ],
+     "requireAny": false,
+     "exclusiveWith": [],
+     "started": false,
+     "description": "Keep a record your school will accept.",
+     "reward": "No surprises at the end.",
+     "tasks": [
+      {
+       "text": "Set up an hours sheet",
+       "done": false
+      },
+      {
+       "text": "Get each week signed",
+       "done": false
+      },
+      {
+       "text": "Check your total against the required hours",
+       "done": false
+      }
+     ]
+    },
+    {
+     "id": "report",
+     "title": "Write the final report",
+     "icon": "scroll",
+     "col": 2,
+     "row": 4,
+     "requires": [
+      "week1",
+      "hours"
+     ],
+     "requireAny": false,
+     "exclusiveWith": [],
+     "started": false,
+     "description": "Turn your log into the report your school asks for.",
+     "reward": "Everything is ready to submit.",
+     "tasks": [
+      {
+       "text": "Summarise your daily log",
+       "done": false
+      },
+      {
+       "text": "Add photos and documents",
+       "done": false
+      },
+      {
+       "text": "Have your supervisor sign the evaluation",
+       "done": false
+      },
+      {
+       "text": "Submit it to your coordinator",
+       "done": false
+      }
+     ]
+    },
+    {
+     "id": "finish",
+     "title": "Complete the internship",
+     "icon": "star",
+     "col": 2,
+     "row": 5,
+     "requires": [
+      "report"
+     ],
+     "requireAny": false,
+     "exclusiveWith": [],
+     "started": false,
+     "description": "Wrap up well and keep the proof.",
+     "reward": "A certificate and a stronger resume.",
+     "tasks": [
+      {
+       "text": "Get the certificate of completion",
+       "done": false
+      },
+      {
+       "text": "Thank your supervisor and team",
+       "done": false
+      },
+      {
+       "text": "Add the experience to your resume",
+       "done": false
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "savings",
+   "name": "Savings goal",
+   "color": "#5d4d1d",
+   "about": "Budget, automate, and reach a savings target in milestones.",
+   "focuses": [
+    {
+     "id": "numbers",
+     "title": "Know your numbers",
+     "icon": "receipt",
+     "col": 1,
+     "row": 0,
+     "requires": [],
+     "requireAny": false,
+     "exclusiveWith": [],
+     "started": false,
+     "description": "See where your money goes before changing anything.",
+     "reward": "A clear picture of your money.",
+     "tasks": [
+      {
+       "text": "Write down your monthly income",
+       "done": false
+      },
+      {
+       "text": "List every bill and subscription",
+       "done": false
+      },
+      {
+       "text": "Track your spending for two weeks",
+       "done": false
+      }
+     ]
+    },
+    {
+     "id": "budget",
+     "title": "Make a budget",
+     "icon": "table",
+     "col": 1,
+     "row": 1,
+     "requires": [
+      "numbers"
+     ],
+     "requireAny": false,
+     "exclusiveWith": [],
+     "started": false,
+     "description": "Decide how much to save, then make room for it.",
+     "reward": "A savings amount you can keep up.",
+     "tasks": [
+      {
+       "text": "Choose an amount to save each payday",
+       "done": false
+      },
+      {
+       "text": "Cut one expense you don’t need",
+       "done": false
+      },
+      {
+       "text": "Set a weekly spending limit",
+       "done": false
+      }
+     ]
+    },
+    {
+     "id": "auto",
+     "title": "Save automatically",
+     "icon": "gear",
+     "col": 0,
+     "row": 2,
+     "requires": [
+      "budget"
+     ],
+     "requireAny": false,
+     "exclusiveWith": [],
+     "started": false,
+     "description": "Make saving the default, not a decision.",
+     "reward": "Savings grow without effort.",
+     "tasks": [
+      {
+       "text": "Open a separate savings account",
+       "done": false
+      },
+      {
+       "text": "Set up an automatic transfer on payday",
+       "done": false
+      }
+     ]
+    },
+    {
+     "id": "extra",
+     "title": "Earn a little extra",
+     "icon": "coin",
+     "col": 2,
+     "row": 2,
+     "requires": [
+      "budget"
+     ],
+     "requireAny": false,
+     "exclusiveWith": [],
+     "started": false,
+     "description": "Speed things up with money that isn’t in your budget.",
+     "reward": "Extra money goes straight to the goal.",
+     "tasks": [
+      {
+       "text": "Sell three things you don’t use",
+       "done": false
+      },
+      {
+       "text": "Take on one small side job",
+       "done": false
+      },
+      {
+       "text": "Put all extra money straight into savings",
+       "done": false
+      }
+     ]
+    },
+    {
+     "id": "quarter",
+     "title": "First quarter",
+     "icon": "target",
+     "col": 1,
+     "row": 3,
+     "requires": [
+      "auto",
+      "extra"
+     ],
+     "requireAny": true,
+     "exclusiveWith": [],
+     "started": false,
+     "description": "The first milestone.",
+     "reward": "Proof the plan works.",
+     "tasks": [
+      {
+       "text": "Reach a quarter of your goal",
+       "done": false
+      },
+      {
+       "text": "Check the budget is still realistic",
+       "done": false
+      }
+     ]
+    },
+    {
+     "id": "half",
+     "title": "Halfway there",
+     "icon": "chart",
+     "col": 1,
+     "row": 4,
+     "requires": [
+      "quarter"
+     ],
+     "requireAny": false,
+     "exclusiveWith": [],
+     "started": false,
+     "description": "Keep going and look for leaks.",
+     "reward": "Half the goal is in the bank.",
+     "tasks": [
+      {
+       "text": "Reach half of your goal",
+       "done": false
+      },
+      {
+       "text": "Review your subscriptions again",
+       "done": false
+      }
+     ]
+    },
+    {
+     "id": "goal",
+     "title": "Goal reached",
+     "icon": "shield",
+     "col": 1,
+     "row": 5,
+     "requires": [
+      "half"
+     ],
+     "requireAny": false,
+     "exclusiveWith": [],
+     "started": false,
+     "description": "Finish, then decide what the money is for next.",
+     "reward": "Your savings goal, done.",
+     "tasks": [
+      {
+       "text": "Reach your full goal",
+       "done": false
+      },
+      {
+       "text": "Choose your next goal",
+       "done": false
+      },
+      {
+       "text": "Keep the automatic transfer running",
+       "done": false
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "skill",
+   "name": "Learn a new skill",
+   "color": "#2e4450",
+   "about": "Pick a skill, learn it from a course or a book, practise, and show what you can do.",
+   "focuses": [
+    {
+     "id": "choose",
+     "title": "Choose the skill",
+     "icon": "target",
+     "col": 1,
+     "row": 0,
+     "requires": [],
+     "requireAny": false,
+     "exclusiveWith": [],
+     "started": false,
+     "description": "Start with one skill and a reason to learn it.",
+     "reward": "A clear goal and time set aside.",
+     "tasks": [
+      {
+       "text": "Write down why you want to learn it",
+       "done": false
+      },
+      {
+       "text": "Pick one skill to start with",
+       "done": false
+      },
+      {
+       "text": "Set a weekly time slot",
+       "done": false
+      }
+     ]
+    },
+    {
+     "id": "course",
+     "title": "Take a course",
+     "icon": "laptop",
+     "col": 0,
+     "row": 1,
+     "requires": [
+      "choose"
+     ],
+     "requireAny": false,
+     "exclusiveWith": [
+      "book"
+     ],
+     "started": false,
+     "description": "Learn with videos and exercises.",
+     "reward": "A guided start.",
+     "tasks": [
+      {
+       "text": "Compare three free courses",
+       "done": false
+      },
+      {
+       "text": "Enrol in one",
+       "done": false
+      },
+      {
+       "text": "Finish the first module",
+       "done": false
+      }
+     ]
+    },
+    {
+     "id": "book",
+     "title": "Learn from a book",
+     "icon": "book",
+     "col": 2,
+     "row": 1,
+     "requires": [
+      "choose"
+     ],
+     "requireAny": false,
+     "exclusiveWith": [
+      "course"
+     ],
+     "started": false,
+     "description": "Learn at your own pace from a good book.",
+     "reward": "A solid foundation.",
+     "tasks": [
+      {
+       "text": "Find a well-reviewed beginner book",
+       "done": false
+      },
+      {
+       "text": "Read the first three chapters",
+       "done": false
+      },
+      {
+       "text": "Take notes on each chapter",
+       "done": false
+      }
+     ]
+    },
+    {
+     "id": "practice",
+     "title": "Practise daily",
+     "icon": "wrench",
+     "col": 1,
+     "row": 2,
+     "requires": [
+      "course",
+      "book"
+     ],
+     "requireAny": true,
+     "exclusiveWith": [],
+     "started": false,
+     "description": "Short, regular practice beats long, rare sessions.",
+     "reward": "The basics start to feel easy.",
+     "tasks": [
+      {
+       "text": "Practise 20 minutes a day for a week",
+       "done": false
+      },
+      {
+       "text": "Keep a practice log",
+       "done": false
+      },
+      {
+       "text": "Note what you get stuck on",
+       "done": false
+      }
+     ]
+    },
+    {
+     "id": "project",
+     "title": "Build a small project",
+     "icon": "box",
+     "col": 0,
+     "row": 3,
+     "requires": [
+      "practice"
+     ],
+     "requireAny": false,
+     "exclusiveWith": [],
+     "started": false,
+     "description": "Use the skill on something real.",
+     "reward": "Something finished to show.",
+     "tasks": [
+      {
+       "text": "Pick a project you can finish in a week",
+       "done": false
+      },
+      {
+       "text": "Finish it",
+       "done": false
+      },
+      {
+       "text": "Show it to someone",
+       "done": false
+      }
+     ]
+    },
+    {
+     "id": "community",
+     "title": "Find a community",
+     "icon": "people",
+     "col": 2,
+     "row": 3,
+     "requires": [
+      "practice"
+     ],
+     "requireAny": false,
+     "exclusiveWith": [],
+     "started": false,
+     "description": "Learn faster with other people.",
+     "reward": "People to learn from.",
+     "tasks": [
+      {
+       "text": "Join one online group or club",
+       "done": false
+      },
+      {
+       "text": "Ask one question",
+       "done": false
+      },
+      {
+       "text": "Help someone newer than you",
+       "done": false
+      }
+     ]
+    },
+    {
+     "id": "show",
+     "title": "Show what you can do",
+     "icon": "star",
+     "col": 1,
+     "row": 4,
+     "requires": [
+      "project",
+      "community"
+     ],
+     "requireAny": false,
+     "exclusiveWith": [],
+     "started": false,
+     "description": "Make the skill visible.",
+     "reward": "A skill you can prove.",
+     "tasks": [
+      {
+       "text": "Add the project to your portfolio",
+       "done": false
+      },
+      {
+       "text": "Teach the skill to a friend",
+       "done": false
+      },
+      {
+       "text": "Choose the next skill",
+       "done": false
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "fitness",
+   "name": "Get fit",
+   "color": "#6e2626",
+   "about": "Build daily movement and better eating, then commit to running or strength training.",
+   "focuses": [
+    {
+     "id": "baseline",
+     "title": "Set a starting point",
+     "icon": "chart",
+     "col": 1,
+     "row": 0,
+     "requires": [],
+     "requireAny": false,
+     "exclusiveWith": [],
+     "started": false,
+     "description": "Measure where you are so you can see progress.",
+     "reward": "Numbers to beat.",
+     "tasks": [
+      {
+       "text": "Note your weight and measurements",
+       "done": false
+      },
+      {
+       "text": "Time a 1 km walk or run",
+       "done": false
+      },
+      {
+       "text": "Get a check-up if you need one",
+       "done": false
+      }
+     ]
+    },
+    {
+     "id": "move",
+     "title": "Move every day",
+     "icon": "bolt",
+     "col": 0,
+     "row": 1,
+     "requires": [
+      "baseline"
+     ],
+     "requireAny": false,
+     "exclusiveWith": [],
+     "started": false,
+     "description": "Small daily movement first.",
+     "reward": "Moving becomes normal.",
+     "tasks": [
+      {
+       "text": "Walk 30 minutes a day for a week",
+       "done": false
+      },
+      {
+       "text": "Take the stairs when you can",
+       "done": false
+      },
+      {
+       "text": "Stretch each morning",
+       "done": false
+      }
+     ]
+    },
+    {
+     "id": "eat",
+     "title": "Eat better",
+     "icon": "leaf",
+     "col": 2,
+     "row": 1,
+     "requires": [
+      "baseline"
+     ],
+     "requireAny": false,
+     "exclusiveWith": [],
+     "started": false,
+     "description": "A few simple changes to what you eat and drink.",
+     "reward": "More energy through the day.",
+     "tasks": [
+      {
+       "text": "Drink 8 glasses of water a day",
+       "done": false
+      },
+      {
+       "text": "Add vegetables to two meals a day",
+       "done": false
+      },
+      {
+       "text": "Skip sugary drinks for a week",
+       "done": false
+      }
+     ]
+    },
+    {
+     "id": "run",
+     "title": "Start running",
+     "icon": "target",
+     "col": 0,
+     "row": 2,
+     "requires": [
+      "move",
+      "eat"
+     ],
+     "requireAny": false,
+     "exclusiveWith": [
+      "lift"
+     ],
+     "started": false,
+     "description": "Commit to running as your main training.",
+     "reward": "Your first 5 km is in sight.",
+     "tasks": [
+      {
+       "text": "Get proper running shoes",
+       "done": false
+      },
+      {
+       "text": "Run three times this week",
+       "done": false
+      },
+      {
+       "text": "Follow a beginner 5 km plan for a month",
+       "done": false
+      }
+     ]
+    },
+    {
+     "id": "lift",
+     "title": "Start strength training",
+     "icon": "shield",
+     "col": 2,
+     "row": 2,
+     "requires": [
+      "move",
+      "eat"
+     ],
+     "requireAny": false,
+     "exclusiveWith": [
+      "run"
+     ],
+     "started": false,
+     "description": "Commit to strength training as your main training.",
+     "reward": "Noticeably stronger.",
+     "tasks": [
+      {
+       "text": "Learn five basic exercises",
+       "done": false
+      },
+      {
+       "text": "Train three times a week for a month",
+       "done": false
+      },
+      {
+       "text": "Log your weights or reps",
+       "done": false
+      }
+     ]
+    },
+    {
+     "id": "habit",
+     "title": "Build the habit",
+     "icon": "bell",
+     "col": 1,
+     "row": 3,
+     "requires": [
+      "run",
+      "lift"
+     ],
+     "requireAny": true,
+     "exclusiveWith": [],
+     "started": false,
+     "description": "Make training part of your week.",
+     "reward": "Exercise without needing willpower.",
+     "tasks": [
+      {
+       "text": "Train for 30 days without missing a planned session",
+       "done": false
+      },
+      {
+       "text": "Sleep 7 to 8 hours a night",
+       "done": false
+      },
+      {
+       "text": "Plan your rest days",
+       "done": false
+      }
+     ]
+    },
+    {
+     "id": "check",
+     "title": "Check your progress",
+     "icon": "star",
+     "col": 1,
+     "row": 4,
+     "requires": [
+      "habit"
+     ],
+     "requireAny": false,
+     "exclusiveWith": [],
+     "started": false,
+     "description": "Repeat the first measurements and compare.",
+     "reward": "Proof of how far you’ve come.",
+     "tasks": [
+      {
+       "text": "Repeat your starting measurements",
+       "done": false
+      },
+      {
+       "text": "Compare them with week one",
+       "done": false
+      },
+      {
+       "text": "Set your next goal",
+       "done": false
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "trip",
+   "name": "Plan a trip",
+   "color": "#5a3a20",
+   "about": "Choose where to go, sort the money and papers, book it, pack, and go.",
+   "focuses": [
+    {
+     "id": "where",
+     "title": "Pick the destination",
+     "icon": "pin",
+     "col": 1,
+     "row": 0,
+     "requires": [],
+     "requireAny": false,
+     "exclusiveWith": [],
+     "started": false,
+     "description": "Decide where and when.",
+     "reward": "A place and a season.",
+     "tasks": [
+      {
+       "text": "List three places you’d like to go",
+       "done": false
+      },
+      {
+       "text": "Check the best time of year to visit",
+       "done": false
+      },
+      {
+       "text": "Choose one",
+       "done": false
+      }
+     ]
+    },
+    {
+     "id": "money",
+     "title": "Set the budget",
+     "icon": "wallet",
+     "col": 0,
+     "row": 1,
+     "requires": [
+      "where"
+     ],
+     "requireAny": false,
+     "exclusiveWith": [],
+     "started": false,
+     "description": "Know what the trip costs before booking.",
+     "reward": "A budget you can afford.",
+     "tasks": [
+      {
+       "text": "Estimate travel, stay, food and activities",
+       "done": false
+      },
+      {
+       "text": "Start saving for it",
+       "done": false
+      }
+     ]
+    },
+    {
+     "id": "papers",
+     "title": "Check documents",
+     "icon": "scroll",
+     "col": 2,
+     "row": 1,
+     "requires": [
+      "where"
+     ],
+     "requireAny": false,
+     "exclusiveWith": [],
+     "started": false,
+     "description": "Make sure nothing stops you at the border or the gate.",
+     "reward": "Ready to travel.",
+     "tasks": [
+      {
+       "text": "Check your passport or ID is valid",
+       "done": false
+      },
+      {
+       "text": "Check the visa rules",
+       "done": false
+      },
+      {
+       "text": "Get travel insurance",
+       "done": false
+      }
+     ]
+    },
+    {
+     "id": "book",
+     "title": "Book it",
+     "icon": "plane",
+     "col": 1,
+     "row": 2,
+     "requires": [
+      "money",
+      "papers"
+     ],
+     "requireAny": false,
+     "exclusiveWith": [],
+     "started": false,
+     "description": "Lock in travel and a place to stay.",
+     "reward": "The trip is real.",
+     "tasks": [
+      {
+       "text": "Book your transport",
+       "done": false
+      },
+      {
+       "text": "Book a place to stay",
+       "done": false
+      },
+      {
+       "text": "Save every confirmation in one folder",
+       "done": false
+      }
+     ]
+    },
+    {
+     "id": "days",
+     "title": "Plan the days",
+     "icon": "book",
+     "col": 0,
+     "row": 3,
+     "requires": [
+      "book"
+     ],
+     "requireAny": false,
+     "exclusiveWith": [],
+     "started": false,
+     "description": "A loose plan for each day.",
+     "reward": "No time wasted on the day.",
+     "tasks": [
+      {
+       "text": "Make a day-by-day plan",
+       "done": false
+      },
+      {
+       "text": "Mark must-see places on a map",
+       "done": false
+      },
+      {
+       "text": "Note opening hours",
+       "done": false
+      }
+     ]
+    },
+    {
+     "id": "pack",
+     "title": "Pack",
+     "icon": "box",
+     "col": 2,
+     "row": 3,
+     "requires": [
+      "book"
+     ],
+     "requireAny": false,
+     "exclusiveWith": [],
+     "started": false,
+     "description": "Pack early and calmly.",
+     "reward": "Nothing forgotten.",
+     "tasks": [
+      {
+       "text": "Write a packing list",
+       "done": false
+      },
+      {
+       "text": "Pack a day early",
+       "done": false
+      },
+      {
+       "text": "Bring chargers and copies of your documents",
+       "done": false
+      }
+     ]
+    },
+    {
+     "id": "go",
+     "title": "Go",
+     "icon": "star",
+     "col": 1,
+     "row": 4,
+     "requires": [
+      "days",
+      "pack"
+     ],
+     "requireAny": false,
+     "exclusiveWith": [],
+     "started": false,
+     "description": "Leave on time and enjoy it.",
+     "reward": "The trip itself.",
+     "tasks": [
+      {
+       "text": "Arrange a ride to the station or airport",
+       "done": false
+      },
+      {
+       "text": "Tell someone your plans",
+       "done": false
+      },
+      {
+       "text": "Enjoy the trip",
+       "done": false
+      }
+     ]
+    }
+   ]
+  }
+ ]
+}

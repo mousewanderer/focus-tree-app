@@ -5,7 +5,7 @@
 // translate(x, y) scale(s) to it. Grid spot (col, row) maps to board pixels via nodeLeft/nodeTop.
 
 import { badge, SWORDS } from './icons.js';
-import { byId, status, isDone, LABEL } from './logic.js';
+import { byId, status, isDone, LABEL, dueInfo, dueText } from './logic.js';
 
 export const COLW = 150, ROWH = 150, PAD = 24, NW = 128;
 const MIN_S = 0.25, MAX_S = 2, TAP_SLOP = 8;
@@ -52,7 +52,9 @@ export function renderBoard(el, tree, { sel, edit }) {
   }
   el.innerHTML = `<svg class="lines" width="${w}" height="${h}" aria-hidden="true">${lines}</svg>` + tree.focuses.map(f => {
     const st = status(f, m), dn = f.tasks.filter(k => k.done).length, tot = f.tasks.length;
-    return `<button class="node ${st}${sel === f.id ? ' sel' : ''}" data-id="${esc(f.id)}" style="left:${nodeLeft(f)}px;top:${nodeTop(f)}px" aria-label="${esc(f.title)}, ${LABEL[st]}, ${dn} of ${tot} tasks">${badge(f.icon, st, tree.color, 76)}<span class="plate">${esc(f.title)}${st === 'active' && tot ? `<span class="pb"><i style="width:${dn / tot * 100}%"></i></span>` : ''}</span></button>`;
+    // A clock on the medal when the due date is within 3 days (brass) or has passed (oxblood).
+    const due = dueInfo(f), pip = due && due.level !== 'later' ? `<svg class="pip ${due.level}" viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="8"/><path d="M10 5.5V10l3 2"/></svg>` : '';
+    return `<button class="node ${st}${sel === f.id ? ' sel' : ''}" data-id="${esc(f.id)}" style="left:${nodeLeft(f)}px;top:${nodeTop(f)}px" aria-label="${esc(f.title)}, ${LABEL[st]}, ${dn} of ${tot} tasks${due ? ', ' + dueText(due).toLowerCase() : ''}">${badge(f.icon, st, tree.color, 76)}${pip}<span class="plate">${esc(f.title)}${st === 'active' && tot ? `<span class="pb"><i style="width:${dn / tot * 100}%"></i></span>` : ''}</span></button>`;
   }).join('');
 }
 

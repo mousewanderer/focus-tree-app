@@ -314,3 +314,52 @@ main { position: relative; flex: 1; overflow: hidden; }
   min-height: 40px; margin-right: 10px; padding: 0 14px; border: 0; color: var(--ink); cursor: pointer;
   background: linear-gradient(#3a3b2f, #27281f); box-shadow: var(--lit), inset 0 0 0 1px #5d5944; clip-path: var(--cut4); font: 500 15px var(--head);
 }
+
+/* ---------- due dates ---------- */
+.chip.due { color: var(--dim); border-color: #55523f; margin-left: 4px; }
+.chip.due.soon, .chip.due.today { color: var(--gold); border-color: var(--brass); }
+.chip.due.over { color: #f1c4bc; border-color: var(--oxblood); background: #2c1714; }
+.due-row { display: flex; align-items: flex-end; gap: 8px; margin: 12px 0 4px; }
+.due-row .f { margin: 0; flex: 1; max-width: 240px; }
+.due-row input[type=date] { min-height: 44px; font-size: 16px; font-family: inherit; color: var(--ink); background: #14160f; border: 1px solid #4e4b3a; border-radius: 2px; padding: 0 10px; color-scheme: dark; }
+.due-row .btn { min-height: 44px; }
+/* the clock on a medal: brass when due within 3 days, oxblood once overdue */
+.node .pip { position: absolute; top: 0; left: calc(50% + 20px); width: 22px; height: 22px; z-index: 2; filter: drop-shadow(0 1px 1px #000c); }
+.node .pip circle { fill: #2a2412; stroke: var(--brass); stroke-width: 2; }
+.node .pip path { fill: none; stroke: #f3d891; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.node .pip.over circle { fill: #4a1a14; stroke: #d0604f; }
+.node .pip.over path { stroke: #ffd9d2; }
+
+/* ---------- stats ---------- */
+.figs { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin: 4px 0 14px; }
+.fig { background: #191c15; box-shadow: inset 0 2px 0 #57533f, inset 0 0 0 1px #33362b; clip-path: var(--cut4); padding: 8px 10px 10px; }
+.fig b { display: block; font: 500 30px/1.1 var(--head); color: #fff3cf; }
+.fig span { display: block; font-size: 14px; line-height: 1.25; color: var(--dim); }
+/* bar chart: one brass series, bars at most 24px, rounded data end, square on the baseline */
+.wk { position: relative; display: grid; grid-template-columns: repeat(8, 1fr); padding-top: 26px; margin: 2px 0 6px; }
+.wk-col { display: flex; flex-direction: column; align-items: center; outline: none; cursor: default; }
+.wk-plot { height: 120px; width: 100%; display: flex; flex-direction: column; justify-content: flex-end; align-items: center; border-bottom: 1px solid #55523f; }
+.wk-plot i { display: block; width: min(24px, 70%); min-height: 0; background: var(--brass); border-radius: 4px 4px 0 0; }
+.wk-val { font: 500 14px var(--head); color: var(--ink); margin-bottom: 3px; }
+.wk-col small { height: 18px; margin-top: 4px; font: 500 12px var(--head); color: var(--dim); white-space: nowrap; }
+.wk-tip { position: absolute; top: 0; left: 0; right: 0; text-align: center; font-size: 14px; color: var(--ink); visibility: hidden; }
+.wk-col:hover .wk-tip, .wk-col:focus-visible .wk-tip, .wk-col:focus .wk-tip { visibility: visible; }
+.wk-col:hover .wk-plot i, .wk-col:focus .wk-plot i { background: #f0d38a; }
+.wk-col:focus-visible .wk-plot { outline: 1px dashed var(--dim); outline-offset: 2px; }
+.wk-table { width: 100%; border-collapse: collapse; font-size: 15px; margin-top: 6px; }
+.wk-table th, .wk-table td { text-align: left; padding: 4px 6px; border-bottom: 1px solid #33362b; }
+.wk-table th { font: 500 14px var(--head); color: var(--dim); }
+.recent { list-style: none; padding: 0 !important; margin: 4px 0 8px; display: grid; gap: 4px; }
+.recent li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; }
+.recent .crumb { margin: 0; }
+
+/* ---------- new tree ---------- */
+.tpls { display: grid; gap: 6px; margin: 6px 0 4px; }
+.tpl { display: flex; align-items: center; gap: 12px; width: 100%; text-align: left; padding: 8px 12px; background: linear-gradient(#262a21, #1d2019); border: 0; box-shadow: var(--lit), inset 0 0 0 1px #4b4733; clip-path: var(--cut8); color: var(--ink); }
+.tpl:active { background: #2e3228; }
+.tpl svg { flex: none; }
+.tpl b { display: block; font: 500 18px/1.2 var(--head); }
+.tpl .hint { display: block; font-size: 14px; line-height: 1.3; }
+.tpl-n { display: block; font: 500 13px var(--head); color: var(--brass); margin-top: 2px; }
+.tpl-blank { flex: none; width: 48px; height: 48px; display: grid; place-items: center; font: 500 28px var(--head); color: var(--brass); box-shadow: inset 0 0 0 1px #5d5944; clip-path: var(--cut4); }
+.tpl:focus-visible { outline: 2px solid var(--gold); outline-offset: -4px; }

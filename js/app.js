@@ -3,10 +3,10 @@
 
 import { store, load, mutate, replaceDoc, undo, subscribe } from './store.js';
 import { renderBoard, panZoom, boardSize } from './board.js';
-import { byId, status, isDone, progress, docProgress, openNow, wouldClose, unlockedBy } from './logic.js';
+import { byId, status, isDone, progress, docProgress, openNow, wouldClose, unlockedBy, stats } from './logic.js';
 import { normalize, parseImport, newFocus, PALETTE } from './format.js';
-import { detail, overview, openList, editTree, editFocus, importPreview, esc } from './views.js';
-import { mergeDocs, replaceDocs, diffDocs, aiPrompt, isOlder, isUntouchedExample } from './sync.js';
+import { detail, overview, openList, editTree, editFocus, importPreview, statsView, templatePicker, esc } from './views.js';
+import { mergeDocs, replaceDocs, diffDocs, aiPrompt, AI_REQUESTS, isOlder, isUntouchedExample } from './sync.js';
 import { SND, play, saveSound, setVolume, setMusicVolume } from './sound.js';
 import { STATIONS, setStation, initMusic } from './music.js';
 import { ICON_SOURCES } from './icons.js';
@@ -215,7 +215,8 @@ function toggleTask(t, f, i) {
   const st = status(f, byId(t));
   if (st === 'locked' || st === 'closed' || !f.tasks[i]) { renderAll(); return; }
   const before = new Set(t.focuses.filter(isDone).map(x => x.id));
-  const flip = () => { f.tasks[i].done = !f.tasks[i].done; };
+  // A tick records when it happened (doneAt), for the stats screen and completion dates.
+  const flip = () => { const k = f.tasks[i]; k.done = !k.done; if (k.done) k.doneAt = new Date().toISOString(); else delete k.doneAt; };
   const after = () => {
     if (!isDone(f)) { play(f.tasks[i].done ? 'tick' : 'untick'); return; }
     play('complete');
@@ -282,14 +283,7 @@ $('menuBtn').onclick = e => { e.stopPropagation(); toggleMenu(); };
 document.addEventListener('click', e => { if (!$('menu').hidden && !e.target.closest('#menu')) toggleMenu(false); });
 
 $('tabs').addEventListener('click', e => {
-  if (e.target.closest('[data-act="addTree"]')) {
-    const id = uid('t');
-    mutate(d => d.trees.push({ id, name: 'New tree', color: PALETTE[d.trees.length % PALETTE.length], focuses: [] }));
-    rememberView();
-    ui.tab = id; ui.sel = null; ui.panel = 'tree';
-    saveUi(); renderAll(); showTree(); openSheetHistory();
-    return;
-  }
+  if (e.target.closest('[data-act="addTree"]')) return newTreeUI();
   const b = e.target.closest('[data-tab]');
   if (b) switchTab(b.dataset.tab);
 });
@@ -342,6 +336,7 @@ sheet.addEventListener('click', e => {
   if (!f) return;
   if (a === 'start') return startFocus(t, f);
   if (a === 'cancel') return cancelFocus(t, f);
+  if (a === 'clearDue') return setDue(f, '');
   if (a === 'addChild') return addFocus(f);
   if (a === 'icon') return mutate(() => { f.icon = b.dataset.ic; });
   if (a === 'taskDel') return mutate(() => { f.tasks.splice(+b.dataset.i, 1); });
@@ -369,6 +364,7 @@ sheet.addEventListener('change', e => {
   const el = e.target, t = tree(), m = byId(t), f = focus();
   if (!f) return;
   if (el.dataset.task !== undefined) return toggleTask(t, f, +el.dataset.task);
+  if (el.dataset.due !== undefined) return setDue(f, el.value);
   if (el.dataset.req) { const id = el.dataset.req; return mutate(() => { f.requires = el.checked ? [...f.requires, id] : f.requires.filter(x => x !== id); }); }
   if (el.dataset.ex) {
     const o = m.get(el.dataset.ex);
@@ -407,12 +403,119 @@ sheet.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.id ==
   });
 }
 
+/* ---------- new tree: blank or from a template ---------- */
+
+let templates = null; // data/templates.json, loaded the first time the dialog opens
+async function newTreeUI() {
+  try { templates ??= (await (await fetch('data/templates.json')).json()).trees; } catch { templates = null; }
+  modal(templatePicker(templates || []));
+  $('mbox').querySelector('.tpls').onclick = e => {
+    const b = e.target.closest('[data-tpl]');
+    if (!b) return;
+    closeModal();
+    const tpl = templates?.find(t => t.id === b.dataset.tpl);
+    if (tpl) addTemplate(tpl); else addBlankTree();
+  };
+}
+
+function showNewTree(id, panel) {
+  rememberView();
+  ui.tab = id; ui.sel = null; ui.panel = panel; ui.view = 'tree';
+  saveUi(); renderAll(); showTree();
+}
+
+function addBlankTree() {
+  const id = uid('t');
+  mutate(d => d.trees.push({ id, name: 'New tree', color: PALETTE[d.trees.length % PALETTE.length], focuses: [] }));
+  ui.edit = true;
+  showNewTree(id, 'tree');
+  openSheetHistory();
+}
+
+// A template is added as a new tree. If its id is taken (added twice), it gets a number: "Savings goal 2".
+function addTemplate(tpl) {
+  const t = normalize({ trees: [tpl] }).doc.trees[0];
+  let n = 1;
+  while (store.doc.trees.some(x => x.id === (n === 1 ? t.id : `${t.id}-${n}`))) n++;
+  if (n > 1) { t.id = `${t.id}-${n}`; t.name = `${t.name} ${n}`; }
+  mutate(d => d.trees.push(t));
+  showNewTree(t.id, null);
+  play('start');
+  toast('Added: ' + t.name, 'Tap the top focus to begin. Edit changes anything in it.');
+}
+
+/* ---------- due dates and reminders ---------- */
+
+async function setDue(f, value) {
+  mutate(() => { if (value) f.due = value; else delete f.due; });
+  if (value && native) await allowReminders();
+}
+
+// Android app only: one notification at 9:00 on each due date. Websites can't notify reliably
+// while closed, so there the due dates show in the app instead. Inexact alarms are enough for a
+// morning reminder, and asking for exact ones would send people to a system settings screen.
+const reminders = () => (native ? plugin('LocalNotifications') : null);
+async function allowReminders() {
+  const LN = reminders();
+  if (!LN) return;
+  try {
+    let p = await LN.checkPermissions();
+    if (p.display !== 'granted' && p.display !== 'denied') p = await LN.requestPermissions();
+    if (p.display === 'granted') scheduleReminders();
+    else if (!lsGet(LS.notifyHint)) {
+      lsSet(LS.notifyHint, '1');
+      toast('Reminders are off', 'To get a notification on the due date, allow notifications for Focus tree in Android settings.');
+    }
+  } catch (e) { console.warn('Reminders:', e); }
+}
+
+let reminderTimer;
+function scheduleReminders() {
+  if (!reminders()) return;
+  clearTimeout(reminderTimer);
+  reminderTimer = setTimeout(syncReminders, 1500);
+}
+// Notification ids are numbers, so each focus gets a stable one from its tree id and focus id.
+const reminderId = key => { let h = 7; for (const c of key) h = (h * 31 + c.charCodeAt(0)) | 0; return (Math.abs(h) % 2e9) + 1; };
+async function syncReminders() {
+  const LN = reminders();
+  try {
+    if ((await LN.checkPermissions()).display !== 'granted') return;
+    const { notifications: pending } = await LN.getPending();
+    if (pending.length) await LN.cancel({ notifications: pending.map(n => ({ id: n.id })) });
+    const now = Date.now(), list = [];
+    for (const t of store.doc.trees) for (const f of t.focuses) {
+      if (!f.due || isDone(f)) continue;
+      const [y, mo, d] = f.due.split('-').map(Number), at = new Date(y, mo - 1, d, 9);
+      if (at.getTime() <= now) continue;
+      const left = f.tasks.filter(k => !k.done).length;
+      list.push({ id: reminderId(t.id + '/' + f.id), title: 'Due today: ' + f.title, body: `${t.name}: ${left} ${left === 1 ? 'task' : 'tasks'} left`, schedule: { at, allowWhileIdle: true }, isExactNotification: false, extra: { tree: t.id, focus: f.id } });
+    }
+    list.sort((a, b) => a.schedule.at - b.schedule.at);
+    if (list.length) await LN.schedule({ notifications: list.slice(0, 60) });
+  } catch (e) { console.warn('Reminders:', e); }
+}
+// Tapping a reminder opens its focus.
+function listenReminders() {
+  reminders()?.addListener('localNotificationActionPerformed', ({ notification }) => {
+    const { tree: tid, focus: fid } = notification?.extra || {};
+    const t = store.doc.trees.find(x => x.id === tid);
+    if (!t || !byId(t).has(fid)) return;
+    closeModal();
+    if (ui.view !== 'tree') switchView('tree');
+    if (ui.tab !== tid) switchTab(tid);
+    select(fid);
+  });
+}
+
 /* ---------- menu: sound, backup, install, reset ---------- */
 
 $('menu').addEventListener('click', e => {
   const a = e.target.closest('[data-menu]')?.dataset.menu;
   if (!a) return;
   toggleMenu(false);
+  if (a === 'newtree') newTreeUI();
+  if (a === 'stats') modal(statsView(stats(store.doc), docProgress(store.doc)));
   if (a === 'sound') soundUI();
   if (a === 'about') aboutUI();
   if (a === 'transfer') transferUI();
@@ -467,7 +570,7 @@ function aboutUI() {
 // Running inside the Android app (Capacitor) rather than a browser.
 const native = !!window.Capacitor?.isNativePlatform?.();
 const plugin = name => window.Capacitor?.Plugins?.[name];
-const LS = { device: 'focustree-device', exported: 'focustree-exported', since: 'focustree-since', snooze: 'focustree-remind-snooze' };
+const LS = { device: 'focustree-device', exported: 'focustree-exported', since: 'focustree-since', snooze: 'focustree-remind-snooze', notifyHint: 'focustree-notify-hint' };
 const lsGet = k => { try { return localStorage.getItem(k); } catch { return null; } };
 const lsSet = (k, v) => { try { localStorage.setItem(k, v); } catch { /* ignore */ } };
 
@@ -515,8 +618,10 @@ function transferUI(prefill = '') {
 <div class="row">${native || navigator.canShare ? '<button class="btn pri" id="ioShare">Share file</button>' : ''}${native ? '' : '<button class="btn" id="ioDown">Download file</button>'}<button class="btn" id="ioCopy">Copy as text</button></div>
 <label class="f"><span>This device's name (shown when the file is imported elsewhere)</span><input type="text" id="ioDevice" value="${esc(deviceName())}"></label>
 <h3>Copy for AI</h3>
-<p class="hint">Copies the tree with instructions. Paste it into any AI chat, write your request where it says so, then copy the AI's answer and import it below.</p>
-<div class="row"><select id="ioScope" aria-label="What to copy"><option value="tree">This tree: ${esc(cur.name)}</option><option value="all">All trees</option></select><button class="btn" id="ioAi">Copy for AI</button></div>
+<p class="hint">Copies your trees with instructions that keep the file in order. Paste it into any AI chat, then copy the AI's answer and import it below.</p>
+<label class="f"><span>What to copy</span><select id="ioScope"><option value="tree">This tree: ${esc(cur.name)}</option><option value="all">All trees</option></select></label>
+<label class="f"><span>What to ask</span><select id="ioAsk">${AI_REQUESTS.map(r => `<option value="${r.id}">${esc(r.label)}</option>`).join('')}</select></label>
+<div class="row"><button class="btn" id="ioAi">Copy for AI</button></div>
 <h3>Import</h3>
 <p class="hint">Pick a file, or paste a file's text or an AI's answer. A backup from the old Life focus tree page works too. You'll see what changes before anything happens.</p>
 <input type="file" id="ioFile" accept=".json,.txt,application/json,text/plain">
@@ -534,7 +639,11 @@ function transferUI(prefill = '') {
   $('ioCopy').onclick = async () => { if (await copyText(exportText(), msg)) { markExported(); msg.textContent = 'Copied. Paste it somewhere safe, or into the app on your other device.'; } };
   $('ioAi').onclick = async () => {
     const ids = $('ioScope').value === 'tree' ? [tree().id] : null;
-    if (await copyText(aiPrompt(store.doc, ids), msg)) msg.textContent = 'Copied. Paste it into an AI chat and replace "WRITE WHAT YOU WANT CHANGED HERE" with your request.';
+    const req = AI_REQUESTS.find(r => r.id === $('ioAsk').value) || AI_REQUESTS[0];
+    if (!await copyText(aiPrompt(store.doc, ids, req.text), msg)) return;
+    msg.textContent = req.id === 'own'
+      ? 'Copied. Paste it into an AI chat and replace "WRITE WHAT YOU WANT CHANGED HERE" with your request.'
+      : `Copied, asking to "${req.label.toLowerCase()}". Paste it into an AI chat, then import its answer below.`;
   };
   $('ioFile').onchange = async e => { const f = e.target.files[0]; if (f) { $('ioText').value = await f.text(); msg.textContent = `Loaded ${f.name}.`; } };
   $('ioCheck').onclick = () => {
@@ -630,13 +739,17 @@ async function boot() {
     onMove: moveFocus,
     isEdit: () => ui.edit,
   });
-  subscribe(kind => (kind === 'saved' ? renderSaved() : store.doc && renderAll()));
+  subscribe(kind => { if (kind === 'saved') renderSaved(); else if (store.doc) { renderAll(); scheduleReminders(); } });
   await load();
   if (!store.doc.trees.some(t => t.id === ui.tab)) ui.tab = store.doc.trees[0].id;
   renderAll();
   if (ui.view === 'tree') showTree();
   checkReminder();
   initMusic();
+  listenReminders();
+  scheduleReminders();
+  // Due labels count days, so refresh them when the app comes back after a while.
+  document.addEventListener('visibilitychange', () => { if (!document.hidden && !quiet) renderAll(); });
   // The Android app ships its files inside the APK, so it needs no service worker.
   if (!native && 'serviceWorker' in navigator && location.protocol !== 'file:') navigator.serviceWorker.register('sw.js').catch(() => {});
 }

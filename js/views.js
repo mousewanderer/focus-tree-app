@@ -1,8 +1,9 @@
-// HTML builders for the sheet, the Open now list and the edit forms. No event handling here:
+// HTML builders for the sheet, the Open now list, the edit forms, the stats screen and the
+// template picker. No event handling here:
 // app.js delegates events by data-act / data-task / data-f attributes on the markup below.
 
 import { badge, iconSvg, ICON_NAMES } from './icons.js';
-import { byId, status, isDone, progress, openNow, LABEL } from './logic.js';
+import { byId, status, isDone, progress, openNow, LABEL, completedAt, dueInfo, dueText } from './logic.js';
 import { PALETTE } from './format.js';
 
 export const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -10,6 +11,21 @@ const pct = (a, b) => (b ? a / b * 100 : 0);
 // Progress bar; the status class colours it like the medal ring (verdigris in progress, brass when done).
 const bar = (a, b, st = '') => `<div class="bar ${st}"><i style="width:${pct(a, b)}%"></i></div>`;
 const closeBtn = '<button class="x" data-act="close" aria-label="Close">×</button>';
+
+// Dates in the device's language. A due date (YYYY-MM-DD) is read as local noon, so it never shifts a day.
+const asDate = s => new Date(s.length === 10 ? s + 'T12:00:00' : s);
+const fmtDay = s => asDate(s).toLocaleDateString(undefined, { day: 'numeric', month: 'short' });
+const fmtLong = s => asDate(s).toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' });
+
+function dueChip(f) {
+  const d = dueInfo(f);
+  return d ? ` <span class="chip due ${d.level}" title="${esc(fmtLong(f.due))}">${dueText(d)}</span>` : '';
+}
+// The due date field, in the sheet and in the edit form. Completed focuses show when they were done instead.
+function dueField(f) {
+  if (isDone(f)) { const at = completedAt(f); return at ? `<p class="hint">Completed on ${esc(fmtLong(at))}.</p>` : ''; }
+  return `<div class="due-row"><label class="f"><span>Due date</span><input type="date" data-due value="${esc(f.due || '')}"></label>${f.due ? '<button class="btn" data-act="clearDue">Clear</button>' : ''}</div>`;
+}
 
 function taskList(f, off, attrs = '') {
   if (!f.tasks.length) return '<p class="hint">No tasks yet. Use Edit to add some.</p>';
@@ -21,13 +37,14 @@ export function detail(tree, f) {
   const m = byId(tree), st = status(f, m), dn = f.tasks.filter(k => k.done).length, tot = f.tasks.length;
   const off = st === 'locked' || st === 'closed';
   const reqs = f.requires.filter(id => m.has(id)), exs = f.exclusiveWith.filter(id => m.has(id));
-  return `<div class="sh-head">${badge(f.icon, st, tree.color, 72)}<div class="grow"><h2>${esc(f.title)}</h2><span class="chip ${st}">${LABEL[st]}</span><span class="crumb">${esc(tree.name)}</span></div>${closeBtn}</div>
+  return `<div class="sh-head">${badge(f.icon, st, tree.color, 72)}<div class="grow"><h2>${esc(f.title)}</h2><span class="chip ${st}">${LABEL[st]}</span>${dueChip(f)}<span class="crumb">${esc(tree.name)}</span></div>${closeBtn}</div>
 ${f.description ? `<p class="desc">${esc(f.description)}</p>` : ''}
 ${reqs.length ? `<h3>Requires ${f.requireAny && reqs.length > 1 ? 'any one of' : 'all of'}</h3><ul class="reqs">${reqs.map(id => `<li><span class="dot ${isDone(m.get(id)) ? 'on' : ''}"></span><button class="link" data-act="pick" data-id="${esc(id)}">${esc(m.get(id).title)}</button></li>`).join('')}</ul>` : ''}
 ${exs.length ? `<h3>Mutually exclusive with</h3><ul class="reqs">${exs.map(id => `<li><span class="dot x"></span><button class="link" data-act="pick" data-id="${esc(id)}">${esc(m.get(id).title)}</button>${m.get(id).started ? ' (taken)' : ''}</li>`).join('')}</ul>` : ''}
 <h3>Tasks</h3><div class="prog"><span>${dn} of ${tot} done</span><span>${Math.round(pct(dn, tot))}%</span></div>${bar(dn, tot, st)}
 ${taskList(f, off)}
 ${off ? `<p class="hint">${st === 'closed' ? 'Another path was taken, so this one is closed. Cancel that focus to reopen this one.' : 'Finish the required focuses first.'}</p>` : ''}
+${dueField(f)}
 ${f.reward ? `<h3>On completion</h3><div class="reward">${esc(f.reward)}</div>` : ''}
 <div class="acts">${st === 'avail' ? '<button class="btn pri" data-act="start">Start focus</button>' : ''}${st === 'active' ? '<button class="btn" data-act="cancel">Cancel focus</button>' : ''}</div>`;
 }
@@ -42,16 +59,22 @@ export function overview(tree) {
 <h3>How it works</h3><p class="hint">Pick a focus and tick its tasks. When every task is ticked the focus completes and the focuses below it unlock. Solid lines need all parents; dashed lines need any one. A red line joins focuses that can't both be taken: starting one closes the other.</p>`;
 }
 
-/** The Open now view: every available or in-progress focus in every tree, tasks inline. */
+function card({ tree, focus: f, st }, showTree) {
+  const dn = f.tasks.filter(k => k.done).length, tot = f.tasks.length, ref = ` data-tree="${esc(tree.id)}" data-focus="${esc(f.id)}"`;
+  return `<article class="card ${st}"><button class="card-head" data-act="open"${ref}>${badge(f.icon, st, tree.color, 48)}<span class="grow"><b>${esc(f.title)}</b><span class="chip ${st}">${LABEL[st]}</span>${dueChip(f)} <span class="crumb">${showTree ? esc(tree.name) + ', ' : ''}${dn} of ${tot}</span></span></button>
+${st === 'active' ? bar(dn, tot, st) : ''}${taskList(f, false, ref)}</article>`;
+}
+
+/** The Open now view: every available or in-progress focus, tasks inline. Ones with a due date come first, soonest first. */
 export function openList(doc) {
   const items = openNow(doc);
   if (!items.length) return '<div class="empty"><h2>Nothing open</h2><p class="hint">Every focus is either done or waiting on another. Switch to the tree to see what comes next.</p></div>';
-  let html = '', last = null;
-  for (const { tree, focus: f, st } of items) {
-    if (tree !== last) { html += `<h3 class="group">${esc(tree.name)}</h3>`; last = tree; }
-    const dn = f.tasks.filter(k => k.done).length, tot = f.tasks.length, ref = ` data-tree="${esc(tree.id)}" data-focus="${esc(f.id)}"`;
-    html += `<article class="card ${st}"><button class="card-head" data-act="open"${ref}>${badge(f.icon, st, tree.color, 48)}<span class="grow"><b>${esc(f.title)}</b><span class="chip ${st}">${LABEL[st]}</span> <span class="crumb">${dn} of ${tot}</span></span></button>
-${st === 'active' ? bar(dn, tot, st) : ''}${taskList(f, false, ref)}</article>`;
+  const dated = items.filter(x => x.focus.due).sort((a, b) => a.focus.due.localeCompare(b.focus.due));
+  let html = dated.length ? '<h3 class="group">Due dates</h3>' + dated.map(x => card(x, true)).join('') : '', last = null;
+  for (const x of items) {
+    if (x.focus.due) continue;
+    if (x.tree !== last) { html += `<h3 class="group">${esc(x.tree.name)}</h3>`; last = x.tree; }
+    html += card(x);
   }
   return html;
 }
@@ -75,6 +98,7 @@ export function editFocus(tree, f) {
 <label class="f"><span>Title</span><input type="text" data-f="title" value="${esc(f.title)}"></label>
 <label class="f"><span>Description</span><textarea data-f="description">${esc(f.description)}</textarea></label>
 <label class="f"><span>On completion</span><textarea data-f="reward">${esc(f.reward)}</textarea></label>
+${dueField(f)}
 <div class="f"><span>Tasks</span>${f.tasks.map((k, i) => `<div class="trow"><input type="text" data-tt="${i}" value="${esc(k.text)}" aria-label="Task ${i + 1}"><button data-act="taskUp" data-i="${i}" aria-label="Move up">↑</button><button data-act="taskDel" data-i="${i}" aria-label="Delete task">×</button></div>`).join('')}
 <div class="trow"><input type="text" id="newTask" placeholder="New task" enterkeyhint="done"><button data-act="taskAdd" aria-label="Add task">+</button></div></div>
 <div class="f"><span>Icon</span><div class="icons">${ICON_NAMES.map(k => `<button data-act="icon" data-ic="${k}" aria-label="${k}" aria-pressed="${f.icon === k}">${iconSvg(k)}</button>`).join('')}</div></div>
@@ -122,4 +146,46 @@ ${others.length ? `<label class="sw"><input type="checkbox" id="impDrop" ${drop 
 <section class="mode"><h3>Replace</h3><p class="hint">Each tree in the file becomes exactly as it is in the file, including its ticks.</p>${changeList(replace)}<button class="btn" id="impReplace">Replace</button></section>
 </div>
 <div class="acts"><button class="btn" id="impBack">Back</button><button class="btn" data-m="close">Cancel</button></div>`;
+}
+
+/* ---------- stats ---------- */
+
+/** Stats screen: this week in figures, tasks ticked per week as a bar chart (with a table view), recent completions. */
+export function statsView(s, overall) {
+  const tip = w => `Week of ${fmtDay(w.start)}: ${plural(w.tasks, 'task')} ticked, ${plural(w.focuses, 'focus', 'focuses')} completed`;
+  const max = Math.max(1, ...s.weeks.map(w => w.tasks));
+  // One series, so no legend. Only this week's bar is labelled; every bar has a tooltip and the table has the rest.
+  const cols = s.weeks.map((w, i) => `<div class="wk-col" tabindex="0" aria-label="${esc(tip(w))}"><span class="wk-tip" aria-hidden="true">${esc(tip(w))}</span>`
+    + `<div class="wk-plot">${i === 7 && w.tasks ? `<span class="wk-val">${w.tasks}</span>` : ''}<i style="height:${w.tasks / max * 100}%"></i></div>`
+    + `<small aria-hidden="true">${i === 7 ? 'This week' : i % 2 ? esc(fmtDay(w.start)) : ''}</small></div>`).join('');
+  const chart = s.ticks
+    ? `<div class="wk" role="group" aria-label="Tasks ticked per week, last 8 weeks">${cols}</div>
+<details class="chg"><summary>Show as a table</summary><table class="wk-table"><thead><tr><th>Week of</th><th>Tasks ticked</th><th>Focuses completed</th></tr></thead><tbody>${s.weeks.map(w => `<tr><td>${esc(fmtDay(w.start))}</td><td>${w.tasks}</td><td>${w.focuses}</td></tr>`).join('')}</tbody></table></details>`
+    : '<p class="hint">Nothing to show yet. Tick a task and it shows up here.</p>';
+  return `<h2>Stats</h2>
+<div class="figs">
+<div class="fig"><b>${s.week.tasks}</b><span>${s.week.tasks === 1 ? 'task' : 'tasks'} ticked this week</span></div>
+<div class="fig"><b>${s.week.focuses}</b><span>${s.week.focuses === 1 ? 'focus' : 'focuses'} completed this week</span></div>
+<div class="fig"><b>${s.streak}</b><span>${s.streak === 1 ? 'day' : 'days'} in a row${s.longest > s.streak ? `; best ${s.longest}` : ''}</span></div>
+</div>
+<h3>Tasks ticked per week</h3>
+${chart}
+${s.recent.length ? `<h3>Recently completed</h3><ul class="recent">${s.recent.map(r => `<li><b>${esc(r.focus.title)}</b><span class="crumb">${esc(r.tree.name)}, ${esc(fmtDay(r.at))}</span></li>`).join('')}</ul>` : ''}
+<h3>All trees</h3><div class="prog"><span>Focuses completed</span><span>${overall.done} of ${overall.total}</span></div>${bar(overall.done, overall.total)}
+${s.undated ? `<p class="hint">${plural(s.undated, 'task was', 'tasks were')} ticked before the app kept dates, so ${s.undated === 1 ? 'it isn\u2019t' : 'they aren\u2019t'} counted above.</p>` : ''}
+<div class="acts"><button class="btn pri" data-m="close">Close</button></div>`;
+}
+
+/* ---------- new tree ---------- */
+
+/** The New tree dialog: a blank tree, or one of the ready-made templates in data/templates.json. */
+export function templatePicker(list) {
+  return `<h2>New tree</h2>
+<p class="hint">Start from scratch, or from a ready-made tree you can change. Templates start with nothing ticked.</p>
+<div class="tpls">
+<button class="tpl" data-tpl=""><span class="tpl-blank" aria-hidden="true">+</span><span class="grow"><b>Blank tree</b><span class="hint">An empty tree to build yourself in edit mode.</span></span></button>
+${list.map(t => `<button class="tpl" data-tpl="${esc(t.id)}">${badge(t.focuses[0]?.icon || 'star', 'avail', t.color, 48)}<span class="grow"><b>${esc(t.name)}</b><span class="hint">${esc(t.about || '')}</span><span class="tpl-n">${plural(t.focuses.length, 'focus', 'focuses')}</span></span></button>`).join('')}
+</div>
+${list.length ? '' : '<p class="hint">The templates couldn\u2019t be loaded. Connect to the internet once and try again.</p>'}
+<div class="acts"><button class="btn" data-m="close">Cancel</button></div>`;
 }
