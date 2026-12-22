@@ -7,7 +7,8 @@ import { PALETTE } from './format.js';
 
 export const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const pct = (a, b) => (b ? a / b * 100 : 0);
-const bar = (a, b) => `<div class="bar"><i style="width:${pct(a, b)}%"></i></div>`;
+// Progress bar; the status class colours it like the medal ring (verdigris in progress, brass when done).
+const bar = (a, b, st = '') => `<div class="bar ${st}"><i style="width:${pct(a, b)}%"></i></div>`;
 const closeBtn = '<button class="x" data-act="close" aria-label="Close">×</button>';
 
 function taskList(f, off, attrs = '') {
@@ -24,7 +25,7 @@ export function detail(tree, f) {
 ${f.description ? `<p class="desc">${esc(f.description)}</p>` : ''}
 ${reqs.length ? `<h3>Requires ${f.requireAny && reqs.length > 1 ? 'any one of' : 'all of'}</h3><ul class="reqs">${reqs.map(id => `<li><span class="dot ${isDone(m.get(id)) ? 'on' : ''}"></span><button class="link" data-act="pick" data-id="${esc(id)}">${esc(m.get(id).title)}</button></li>`).join('')}</ul>` : ''}
 ${exs.length ? `<h3>Mutually exclusive with</h3><ul class="reqs">${exs.map(id => `<li><span class="dot x"></span><button class="link" data-act="pick" data-id="${esc(id)}">${esc(m.get(id).title)}</button>${m.get(id).started ? ' (taken)' : ''}</li>`).join('')}</ul>` : ''}
-<h3>Tasks</h3><div class="prog"><span>${dn} of ${tot} done</span><span>${Math.round(pct(dn, tot))}%</span></div>${bar(dn, tot)}
+<h3>Tasks</h3><div class="prog"><span>${dn} of ${tot} done</span><span>${Math.round(pct(dn, tot))}%</span></div>${bar(dn, tot, st)}
 ${taskList(f, off)}
 ${off ? `<p class="hint">${st === 'closed' ? 'Another path was taken, so this one is closed. Cancel that focus to reopen this one.' : 'Finish the required focuses first.'}</p>` : ''}
 ${f.reward ? `<h3>On completion</h3><div class="reward">${esc(f.reward)}</div>` : ''}
@@ -50,7 +51,7 @@ export function openList(doc) {
     if (tree !== last) { html += `<h3 class="group">${esc(tree.name)}</h3>`; last = tree; }
     const dn = f.tasks.filter(k => k.done).length, tot = f.tasks.length, ref = ` data-tree="${esc(tree.id)}" data-focus="${esc(f.id)}"`;
     html += `<article class="card ${st}"><button class="card-head" data-act="open"${ref}>${badge(f.icon, st, tree.color, 48)}<span class="grow"><b>${esc(f.title)}</b><span class="chip ${st}">${LABEL[st]}</span> <span class="crumb">${dn} of ${tot}</span></span></button>
-${st === 'active' ? bar(dn, tot) : ''}${taskList(f, false, ref)}</article>`;
+${st === 'active' ? bar(dn, tot, st) : ''}${taskList(f, false, ref)}</article>`;
   }
   return html;
 }

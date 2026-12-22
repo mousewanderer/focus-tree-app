@@ -43,7 +43,7 @@ function renderTabs() {
   const cur = tree();
   $('tabs').innerHTML = store.doc.trees.map(t => {
     const p = progress(t.focuses);
-    return `<button class="tab" role="tab" data-tab="${esc(t.id)}" aria-selected="${t === cur}">${esc(t.name)}<small>${p.done}/${p.total}</small></button>`;
+    return `<button class="tab" role="tab" data-tab="${esc(t.id)}" aria-selected="${t === cur}" style="--p:${p.total ? Math.round(p.done / p.total * 100) : 0}%">${esc(t.name)}<small>${p.done}/${p.total}</small></button>`;
   }).join('') + (ui.edit ? '<button class="tab add" data-act="addTree">+ New tree</button>' : '');
 }
 
