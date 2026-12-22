@@ -112,13 +112,14 @@ export function panZoom(viewport, board, cb) {
     const dx = p.x - g.sx, dy = p.y - g.sy;
     if (!g.moved && Math.abs(dx) + Math.abs(dy) > TAP_SLOP) g.moved = true;
     if (!g.moved) return;
-    if (g.type === 'pan') { view.x = g.vx + dx; view.y = g.vy + dy; apply(); }
+    if (g.type === 'pan') { view.x = g.vx + dx; view.y = g.vy + dy; apply(); viewport.classList.add('panning'); }
     else if (g.type === 'node') { g.el.style.left = g.ox + dx / view.s + 'px'; g.el.style.top = g.oy + dy / view.s + 'px'; g.el.classList.add('dragging'); }
   });
 
   function end(e) {
     if (!pts.has(e.pointerId)) return;
     pts.delete(e.pointerId);
+    if (!pts.size) viewport.classList.remove('panning');
     if (!g) return;
     if (g.type === 'pinch') {
       if (pts.size === 1) { startPan([...pts.values()][0]); g.moved = true; }

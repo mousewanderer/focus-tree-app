@@ -96,6 +96,8 @@ main { position: relative; flex: 1; overflow: hidden; }
   position: absolute; inset: 0; overflow: hidden; touch-action: none; user-select: none;
   background: var(--ink-map) radial-gradient(ellipse at 50% 30%, #1c2017 0, transparent 75%);
 }
+.viewport { cursor: grab; }
+.viewport.panning, .viewport.panning * { cursor: grabbing !important; } /* hold and drag moves the map */
 .board {
   position: absolute; left: 0; top: 0; transform-origin: 0 0;
   background: url(../img/map.svg) 0 0 / 600px 600px, radial-gradient(ellipse at 50% 40%, #252a1f 0, var(--olive) 80%);
@@ -274,6 +276,11 @@ main { position: relative; flex: 1; overflow: hidden; }
   background: linear-gradient(#5b4a1f, #352b12); box-shadow: inset 0 2px 0 #f3d891, inset 0 0 0 1px var(--brass); clip-path: var(--cut8); padding: 12px 18px; font-size: 16px;
 }
 .toast.on { transform: translateX(-50%); opacity: 1; visibility: visible; }
+/* a centred fixed box shrinks to half the screen unless it sizes to its content */
+.toast { width: max-content; }
+.toast:has(.btn) { display: flex; align-items: center; gap: 14px; padding-right: 12px; }
+.toast-text { flex: 1; }
+.toast .btn { flex: none; min-height: 40px; }
 .toast b { display: block; font: 500 18px var(--head); color: #fff3cf; }
 .fatal { position: fixed; inset: auto 16px 16px; background: #5a1f1a; border: 1px solid var(--red); padding: 12px; z-index: 99; }
 

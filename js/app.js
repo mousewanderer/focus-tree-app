@@ -150,11 +150,15 @@ function ask(title, body, okLabel, ok) {
   $('mOk').onclick = () => { closeModal(); ok(); };
 }
 let toastTimer;
-function toast(head, body) {
-  $('toast').innerHTML = `<b>${esc(head)}</b>${esc(body)}`;
+const hideToast = () => $('toast').classList.remove('on');
+/** A short message at the bottom. action = {label, run} adds a button (such as Undo) and keeps it up longer. */
+function toast(head, body, action) {
+  $('toast').innerHTML = `<div class="toast-text"><b>${esc(head)}</b>${esc(body)}</div>`
+    + (action ? `<button class="btn" id="toastAct">${esc(action.label)}</button>` : '');
+  if (action) $('toastAct').onclick = () => { hideToast(); action.run(); };
   $('toast').classList.add('on');
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => $('toast').classList.remove('on'), 4200);
+  toastTimer = setTimeout(hideToast, action ? 8000 : 4200);
 }
 function toggleMenu(open = $('menu').hidden) {
   $('menu').hidden = !open;
@@ -175,6 +179,26 @@ function startFocus(t, f, then) {
   };
   if (closes.length) ask('Commit to this path?', `Starting <b>${esc(f.title)}</b> closes: ${closes.map(esc).join(', ')}.`, 'Start focus', go);
   else go();
+}
+
+// Cancelling keeps the ticked tasks and reopens any closed path. The toast's Undo starts the focus
+// again without the confirm step, as long as nothing since then has closed or locked it.
+function cancelFocus(t, f) {
+  const treeId = t.id, id = f.id, title = f.title;
+  mutate(() => { f.started = false; });
+  play('untick');
+  toast('Focus cancelled: ' + title, f.tasks.some(k => k.done) ? 'Its ticked tasks are kept.' : '', { label: 'Undo', run: () => {
+    const t2 = store.doc.trees.find(x => x.id === treeId), f2 = t2?.focuses.find(x => x.id === id);
+    if (!f2 || f2.started) return;
+    const st = status(f2, byId(t2));
+    if (st !== 'avail') {
+      const taken = t2.focuses.find(o => f2.exclusiveWith.includes(o.id) && o.started);
+      return toast('Can\u2019t undo the cancel', taken ? `${taken.title} has been started since, which closes this path.` : 'Its requirements are no longer met.');
+    }
+    mutate(() => { f2.started = true; });
+    play('start');
+    toast('Focus restarted: ' + title, '');
+  } });
 }
 
 // The one celebratory moment: the completed focus's medal is stamped in brass on the board.
@@ -317,7 +341,7 @@ sheet.addEventListener('click', e => {
   }
   if (!f) return;
   if (a === 'start') return startFocus(t, f);
-  if (a === 'cancel') return mutate(() => { f.started = false; });
+  if (a === 'cancel') return cancelFocus(t, f);
   if (a === 'addChild') return addFocus(f);
   if (a === 'icon') return mutate(() => { f.icon = b.dataset.ic; });
   if (a === 'taskDel') return mutate(() => { f.tasks.splice(+b.dataset.i, 1); });
