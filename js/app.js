@@ -16,7 +16,7 @@ import { $, modal, closeModal, ask, toast } from './dialogs.js';
 import { native, plugin, LS, lsGet, lsSet } from './device.js';
 import { allowReminders, scheduleReminders, listenReminders, scheduleWidget, listenWidget, listenTicks, collectTicks, pinWidget, autoBackup } from './android.js';
 import { transferUI, checkReminder, initTransfer } from './transfer.js';
-import { initHelper, showHelper, helperOpen, closeHelper, dailyTip, connectUI, aiOn } from './helper-ui.js';
+import { initHelper, showHelper, helperOpen, closeHelper, dailyTip, connectUI, aiOn, reviewUI } from './helper-ui.js';
 
 const wide = matchMedia('(min-width: 900px)');
 const UI_KEY = 'focustree-ui';
@@ -539,6 +539,7 @@ $('menu').addEventListener('click', e => {
   $('menuBtn').focus(); // where focus returns when a dialog closes
   if (a === 'newtree') newTreeUI();
   if (a === 'search') searchUI();
+  if (a === 'review') reviewUI();
   if (a === 'stats') statsUI();
   if (a === 'clear') clearUI();
   if (a === 'settings') settingsUI();
@@ -683,6 +684,7 @@ async function boot() {
   checkReminder();
   initHelper({
     selected: () => ({ tree: tree(), focus: focus() }), goTo, guide: guideUI, stats: statsUI, transfer: transferUI,
+    showTree() { closeSheet(); if (ui.view !== 'tree') switchView('tree'); },
     addTree(id) { ui.edit = false; showNewTree(id, null); play('start'); },
   });
   dailyTip();

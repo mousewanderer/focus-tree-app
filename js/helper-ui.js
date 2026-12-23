@@ -2,16 +2,17 @@
 // What it says comes from helper.js.
 
 import { store, mutate } from './store.js';
-import { suggestions, answer, parsePlan, planTree, planRequest, HELP } from './helper.js';
+import { suggestions, answer, parsePlan, planTree, planRequest, reviewTip, reviewQuestion, HELP } from './helper.js';
 import { AI_URL, AI_KEYS_PAGE, AI_MODELS, aiRequest, readReply, applyProposal, aiError, tryNext } from './ai.js';
 import { aiPrompt } from './sync.js';
 import { PALETTE } from './format.js';
-import { esc } from './views.js';
+import { esc, reviewView } from './views.js';
+import { review, reviewSunday } from './logic.js';
 import { PREFS, setPref } from './prefs.js';
 import { $, modal, closeModal, toast } from './dialogs.js';
 import { LS, lsGet, lsSet } from './device.js';
 
-const TIP_KEY = 'focustree-helper-tip';
+const TIP_KEY = 'focustree-helper-tip', REVIEW_KEY = 'focustree-review';
 // Original drawing: the app's medal with a peaked cap, eyes and a moustache.
 const FACE = `<svg viewBox="0 0 64 64" width="56" height="56" aria-hidden="true">
 <path d="M32 12l5 4 6-1 3 6 6 3-1 6 4 5-4 5 1 6-6 3-3 6-6-1-5 4-5-4-6 1-3-6-6-3 1-6-4-5 4-5-1-6 6-3 3-6 6 1z" fill="url(#gGold)" stroke="#151510" stroke-width="1.5"/>
@@ -144,14 +145,16 @@ ${on ? '' : `<ol class="hint"><li><a href="${AI_KEYS_PAGE}" target="_blank" rel=
   };
 }
 
-/** One unasked tip a day, a few seconds after the app opens, and never over something else. */
+/** One unasked tip a day (from Sunday to Tuesday, once, the weekly review instead), a few seconds after the app opens, and never over something else. */
 export function dailyTip() {
   setTimeout(() => {
     const d = new Date(), today = `${d.getFullYear()}-${d.getMonth() + 1}-${d.getDate()}`;
     if (!PREFS.helper || lsGet(TIP_KEY) === today || helperOpen() || document.hidden) return;
     if ($('modal').classList.contains('on') || $('toast').classList.contains('on') || $('sheet').classList.contains('open') || $('treeView').hidden) return;
     lsSet(TIP_KEY, today);
-    say(suggestions(store.doc)[0], false);
+    const sunday = reviewSunday(d), week = sunday && lsGet(REVIEW_KEY) !== sunday && reviewTip(store.doc, d);
+    if (week) lsSet(REVIEW_KEY, sunday);
+    say(week || suggestions(store.doc)[0], false);
   }, 4000);
 }
 
@@ -161,12 +164,22 @@ function act(a) {
   if (a.do === 'open') page.goTo(a.tree, a.focus);
   if (a.do === 'guide') page.guide();
   if (a.do === 'stats') page.stats();
+  if (a.do === 'review') reviewUI();
   if (a.do === 'transfer') page.transfer();
   if (a.do === 'write') writePlan(a.goal);
   if (a.do === 'ai') askAi(a.goal);
   if (a.do === 'build') build(a.plan);
   if (a.do === 'connect') connectUI();
   if (a.do === 'apply') apply(a.proposal);
+}
+
+export function reviewUI() {
+  const now = new Date(), r = review(store.doc, now), { tree } = page.selected();
+  const sunday = reviewSunday(now);
+  if (sunday) lsSet(REVIEW_KEY, sunday); // opened by hand: no need to offer it again this week
+  modal(reviewView(r, { ai: aiOn() && PREFS.aiShare && PREFS.helper, treeName: tree.name }));
+  $('mbox').querySelectorAll('[data-go]').forEach(b => b.onclick = () => { closeModal(); page.goTo(b.dataset.tree, b.dataset.go); });
+  if ($('rvAi')) $('rvAi').onclick = () => { closeModal(); page.showTree(); if (!asking) ask(reviewQuestion(r, tree)); };
 }
 
 function build(plan) {

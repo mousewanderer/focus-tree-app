@@ -189,6 +189,25 @@ ${s.undated ? `<p class="hint">${plural(s.undated, 'task was', 'tasks were')} ti
 <div class="acts"><button class="btn pri" data-m="close">Close</button></div>`;
 }
 
+/** The weekly review. ai: offer to ask the AI about the open tree. */
+export function reviewView(r, { ai = false, treeName = '' } = {}) {
+  const row = (x, note) => `<li><button class="rv" data-go="${esc(x.focus.id)}" data-tree="${esc(x.tree.id)}"><b>${esc(x.focus.title)}</b><span class="crumb">${esc(x.tree.name)}${note ? ', ' + esc(note) : ''}</span></button></li>`;
+  const list = (rows, max = 6) => `<ul class="recent">${rows.slice(0, max).join('')}</ul>${rows.length > max ? `<p class="hint">And ${rows.length - max} more.</p>` : ''}`;
+  const weeks = d => (d < 21 ? '2 weeks' : `${Math.floor(d / 7)} weeks`), low = s => s.charAt(0).toLowerCase() + s.slice(1);
+  const why = x => ({ due: () => low(dueText(x.due)), stuck: () => `no tick for ${weeks(x.days)}. Try one small task`, almost: () => 'one task left', active: () => 'in progress', avail: () => 'ready to start' }[x.why]());
+  const diff = r.tasks - r.before;
+  const line = !r.tasks ? (r.before ? `A quiet week, after ${plural(r.before, 'task')} the week before. One small task gets you going again.` : 'Nothing was ticked in the last two weeks. One small task is a good start.')
+    : !r.before ? 'Good work.' : diff > 0 ? `That\u2019s ${diff} more than the week before. Good work.` : diff < 0 ? `The week before had ${r.before}.` : 'The same as the week before. Steady.';
+  return `<h2>Weekly review</h2>
+<div class="figs"><div class="fig"><b>${r.tasks}</b><span>${r.tasks === 1 ? 'task' : 'tasks'} ticked in the last 7 days</span></div><div class="fig"><b>${r.finished.length}</b><span>${r.finished.length === 1 ? 'focus' : 'focuses'} completed</span></div></div>
+<p>${line}</p>
+${r.picks.length ? `<h3>For the week ahead</h3>${list(r.picks.map(x => row(x, why(x))))}` : ''}
+${r.finished.length ? `<h3>Completed</h3>${list(r.finished.map(x => row(x, fmtDay(x.at))))}` : ''}
+${r.stuck.length ? `<h3>Stuck</h3>${list(r.stuck.map(x => row(x, `last tick ${weeks(x.days)} ago`)))}<p class="hint">Split the next task into something you can do in ten minutes, or leave it for later on purpose.</p>` : ''}
+${r.due.length ? `<h3>Due within 7 days</h3>${list(r.due.map(x => row(x, low(dueText(x.due)))))}` : ''}
+<div class="acts"><button class="btn pri" data-m="close">Close</button>${ai ? `<button class="btn" id="rvAi">Ask Sarge\u2019s AI about ${esc(treeName)}</button>` : ''}</div>`;
+}
+
 /* ---------- new tree ---------- */
 
 /** The New tree dialog: a blank tree, or one of the ready-made templates in data/templates.json. */

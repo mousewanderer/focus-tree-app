@@ -139,6 +139,54 @@ export function stats(doc, now = new Date()) {
   return { weeks, week: weeks[7], ticks: ticks.length, undated, streak, longest, completed: done.length, recent: done.slice(0, 5) };
 }
 
+/* ---------- weekly review ---------- */
+
+const STUCK_DAYS = 14;
+
+/**
+ * The last 7 days, today included, across all trees. tasks and before: ticks in these 7 days and the 7
+ * before them. finished: focuses completed, newest first. stuck: in progress, but the last tick was 14
+ * or more days ago ({ tree, focus, days }); a focus never ticked isn't listed, since the app doesn't
+ * know when it was started. due: overdue or due within 7 days, soonest first. picks: up to 3 open
+ * focuses for the week ahead, each with why: due | stuck | almost | active | avail.
+ */
+export function review(doc, now = new Date()) {
+  const today = dayNum(dayKey(now)), ago = at => today - dayNum(dayKey(new Date(at)));
+  const out = { tasks: 0, before: 0, finished: [], stuck: [], due: [], picks: [] };
+  for (const tree of doc.trees) for (const focus of tree.focuses) {
+    for (const k of focus.tasks) for (const at of [k.done && k.doneAt, ...(k.history || [])]) {
+      if (!at) continue;
+      const d = ago(at);
+      if (d >= 0 && d < 7) out.tasks++; else if (d >= 7 && d < 14) out.before++;
+    }
+    const at = completedAt(focus);
+    if (at && ago(at) >= 0 && ago(at) < 7) out.finished.push({ tree, focus, at });
+  }
+  out.finished.sort((a, b) => Date.parse(b.at) - Date.parse(a.at));
+
+  const open = openNow(doc).filter(x => x.focus.tasks.length).map(x => {
+    const due = dueInfo(x.focus, now), last = Math.min(...x.focus.tasks.flatMap(k => [k.done && k.doneAt, ...(k.history || [])]).filter(Boolean).map(ago));
+    const left = x.focus.tasks.filter(k => !taskDone(k));
+    const why = due && due.days <= 7 ? 'due' : x.st !== 'active' ? 'avail' : Number.isFinite(last) && last >= STUCK_DAYS ? 'stuck' : left.length === 1 && x.focus.tasks.length > 1 && !left[0].goal ? 'almost' : 'active';
+    return { ...x, due, days: last, why, next: left.find(k => !k.done)?.text || '' };
+  });
+  out.due = open.filter(x => x.why === 'due').sort((a, b) => a.due.days - b.due.days);
+  out.stuck = open.filter(x => x.st === 'active' && Number.isFinite(x.days) && x.days >= STUCK_DAYS).sort((a, b) => b.days - a.days);
+
+  const pick = x => { if (x && out.picks.length < 3 && !out.picks.includes(x)) out.picks.push(x); };
+  out.due.slice(0, 2).forEach(pick);
+  pick(out.stuck.find(x => x.why === 'stuck')); // one is enough: a week of only stuck work is no fun
+  const rest = ['almost', 'active', 'avail'].flatMap(w => open.filter(x => x.why === w));
+  for (const x of rest) if (!out.picks.some(p => p.tree === x.tree)) pick(x); // different trees first
+  [...rest, ...out.due, ...out.stuck].forEach(pick);
+  return out;
+}
+
+/** The Sunday (YYYY-MM-DD) whose review is on offer: on that Sunday and the two days after. Otherwise null. */
+export function reviewSunday(now = new Date()) {
+  return now.getDay() <= 2 ? dayKey(new Date(now.getFullYear(), now.getMonth(), now.getDate() - now.getDay())) : null;
+}
+
 /** Ids of every focus that depends on this one, directly or not. Requiring any of them would make a loop. */
 export function dependents(tree, id) {
   const out = new Set(), todo = [id];

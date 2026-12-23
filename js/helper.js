@@ -3,9 +3,9 @@
 // first and these rules are the fallback. Pure functions: Node tests import this module.
 //
 // A reply is { text, actions }, where an action is { label, do, ... } and `do` is one of:
-//   open (tree, focus) | edit (tree, focus) | write (goal) | ai (goal) | build (plan) | guide | stats | transfer
+//   open (tree, focus) | edit (tree, focus) | write (goal) | ai (goal) | build (plan) | guide | stats | transfer | review
 
-import { byId, status, openNow, dueInfo, dueText, nextDue, taskDone, taskProgress, stats, search, wouldClose, widgetData } from './logic.js';
+import { byId, status, openNow, dueInfo, dueText, nextDue, taskDone, taskProgress, stats, search, wouldClose, widgetData, review } from './logic.js';
 import { normalize } from './format.js';
 
 const open = (tree, f, label = 'Open it') => ({ label, do: 'open', tree: tree.id, focus: f.id });
@@ -44,6 +44,20 @@ export function suggestions(doc, now = new Date()) {
     out.push({ id: 'next', text: `${idle ? 'Nothing is in progress. You could start with' : 'Next up:'} ${q(n.focus.title)}.${task ? ` First task: ${task}` : ''}`, actions: [open(n.tree, n.focus)] });
   } else out.push({ id: 'clear', text: 'Nothing is open right now. Shall we plan something new?', actions: [{ label: 'Plan something', do: 'write', goal: '' }] });
   return out;
+}
+
+/** Sarge's one-line invitation to the weekly review; null while nothing has been started. */
+export function reviewTip(doc, now = new Date()) {
+  if (!doc.trees.some(t => t.focuses.some(f => f.started))) return null;
+  const r = review(doc, now), n = r.finished.length;
+  const bits = [`${r.tasks} ${r.tasks === 1 ? 'task' : 'tasks'} ticked`, n && `${n} ${n === 1 ? 'focus' : 'focuses'} completed`, r.stuck.length && `${r.stuck.length} stuck`, r.due.length && `${r.due.length} due soon`].filter(Boolean);
+  return { text: `Weekly review time. Last 7 days: ${bits.join(', ')}.`, actions: [{ label: 'Open the review', do: 'review' }] };
+}
+
+/** What the AI is asked from the review. It names only focuses of the open tree, which the AI may read. */
+export function reviewQuestion(r, tree) {
+  const names = rows => rows.filter(x => x.tree.id === tree.id).map(x => x.focus.title).join(', ') || 'none';
+  return `Do my weekly review of this tree. Completed in the last 7 days: ${names(r.finished)}. No progress for two weeks or more: ${names(r.stuck)}. What should I focus on this week, and why? If something is stuck, propose smaller tasks for it.`;
 }
 
 /* ---------- plans: typed steps to a tree ---------- */
@@ -119,6 +133,7 @@ export function answer(text, doc, sel = {}, now = new Date()) {
   if (/\bwhy\b/.test(t) && sel.focus) return explain(sel.tree, sel.focus);
   const plan = parsePlan(raw.replace(STRIP, ''));
   if (!asks && plan && (PLAN.test(t) || /\n/.test(raw) || plan.steps.length > 1)) return { text: `A tree called ${q(plan.title)} with ${plan.steps.length} ${plan.steps.length === 1 ? 'step' : 'steps'}, each opening the next. Shall I add it?`, actions: [{ label: 'Add the tree', do: 'build', plan }] };
+  if (/\b(weekly|week'?s?) review\b|\breview\b.*\bweek\b|^review$|\bhow was my week\b/.test(t)) return reviewTip(doc, now) || { text: 'There\u2019s nothing to review yet. Tick a task or two first.', actions: [] };
   if (/\b(progress|streak|stats|how am i doing|how many)\b/.test(t)) {
     const s = stats(doc, now);
     return { text: `This week: ${s.week.tasks} ${s.week.tasks === 1 ? 'task' : 'tasks'} ticked and ${s.week.focuses} ${s.week.focuses === 1 ? 'focus' : 'focuses'} completed. ${s.streak ? `That\u2019s ${s.streak} ${s.streak === 1 ? 'day' : 'days'} in a row.` : 'Tick one today to start a streak.'}`, actions: [{ label: 'Open stats', do: 'stats' }] };
