@@ -45,6 +45,7 @@ ${reqs.length ? `<h3>Requires ${f.requireAny && reqs.length > 1 ? 'any one of' :
 ${exs.length ? `<h3>Mutually exclusive with</h3><ul class="reqs">${exs.map(id => `<li><span class="dot x"></span><button class="link" data-act="pick" data-id="${esc(id)}">${esc(m.get(id).title)}</button>${m.get(id).started ? ' (taken)' : ''}</li>`).join('')}</ul>` : ''}
 <h3>Tasks</h3><div class="prog"><span>${dn} of ${tot} done</span><span>${Math.round(pct(dn, tot))}%</span></div>${bar(dn, tot, st)}
 ${taskList(f, off)}
+${st === 'done' ? '' : '<div class="trow quick-add"><input type="text" id="newTask" placeholder="Add a task" aria-label="Add a task" enterkeyhint="done"><button data-act="taskAdd" aria-label="Add task">+</button></div>'}
 ${off ? `<p class="hint">${st === 'closed' ? 'Another path was taken, so this one is closed. Cancel that focus to reopen this one.' : 'Finish the required focuses first.'}</p>` : ''}
 ${dueField(f)}
 ${f.reward ? `<h3>On completion</h3><div class="reward">${esc(f.reward)}</div>` : ''}

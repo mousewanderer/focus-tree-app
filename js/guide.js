@@ -1,0 +1,41 @@
+// The in-app guide: how the tree works and how to do each thing. Text only, no event handling.
+// Update it when a feature changes. Sections are closed by default, except the first.
+
+import { badge } from './icons.js';
+import { LABEL } from './logic.js';
+
+const STATES = [
+  ['avail', 'You can start it now.'],
+  ['active', 'You started it. The bar on its plate shows how many tasks are ticked.'],
+  ['done', 'Every task is ticked. The focuses below it can open.'],
+  ['locked', 'A focus above it has to be completed first.'],
+  ['closed', 'You started the other path. Cancel that focus to reopen this one.'],
+];
+const line = (cls, dash = '') => `<svg class="g-line" viewBox="0 0 56 12" width="56" height="12" aria-hidden="true"><path d="M2 6H54" class="cable-case"${dash}/><path d="M2 6H54" class="cable ${cls}"${dash}/></svg>`;
+const DASH = ' stroke-dasharray="8 6"';
+const list = items => `<ul>${items.map(x => `<li>${x}</li>`).join('')}</ul>`;
+
+/** native: running inside the Android app, where backups and reminders work differently. */
+export function guideView(native) {
+  const sections = [
+    ['Start here', `<p>Each medal is a <b>focus</b>: one step of a bigger plan, with a few tasks inside.</p><ol>
+<li>Tap a medal to open it.</li><li>Tick a task. The focus starts by itself.</li><li>Tick the last task to complete it and open the focuses below.</li></ol>
+<p><b>Open now</b>, at the bottom, lists everything you can work on across all your trees.</p>`],
+    ['What the medals mean', `<ul class="g-states">${STATES.map(([st, text]) => `<li>${badge('flag', st, '#2e4450', 48)}<span class="grow"><span class="chip ${st}">${LABEL[st]}</span><span class="g-text">${text}</span></span></li>`).join('')}</ul>`],
+    ['What the lines mean', `<ul class="g-lines">
+<li>${line('')}<span>Solid: every focus above must be completed. The line turns brass when one is.</span></li>
+<li>${line('', DASH)}<span>Dashed: any one of the focuses above is enough.</span></li>
+<li>${line('excl')}<span>Red, with swords: you can take only one of the two. Starting one closes the other.</span></li></ul>`],
+    ['Move around', list(['Drag to move the map. Pinch, or use the mouse wheel, to zoom.', 'The target button steps through the open focuses in this tree.', 'Drag the handle on the bottom panel up to expand it, or down to close it. A tap on the handle works too.', '<b>Search</b>, in the menu, looks through titles, notes and tasks in every tree.'])],
+    ['Add and change things', list(['Type in <b>Add a task</b> under a focus\u2019s tasks to add one quickly.', '<b>Edit</b>, at the top, changes everything else: titles, icons, links and tasks. Drag a medal to move it.', '<b>Add focus below</b>, in Edit, makes the next step already linked.', '<b>New tree</b>, in the menu, starts a blank tree or a ready-made one.', 'The arrow at the top undoes the last change, up to 60 steps.'])],
+    ['Due dates and repeating tasks', list([`Set a due date inside a focus. ${native ? 'You get a notification that morning; Settings changes the time.' : 'It shows in Open now and as a clock on the medal. Notifications come only from the Android app.'}`, 'In Edit, a task can be Daily or Weekly. It unticks itself when a new day or week starts.', 'Once every task in a focus is ticked, the focus is completed and its tasks stop repeating.'])],
+    ['Keep your trees safe', `<p>Your trees are stored only on this device. There is no account.</p>${list([
+      native ? 'Once a week, if anything changed, a copy goes to Documents/Focus tree on this phone.' : 'Use <b>Import and export</b> to download a copy now and then. Clearing this site\u2019s data deletes your trees.',
+      'Send a copy to another device too, in case this one is lost.'])}`],
+    ['Move to another device', `<ol><li>Here, open <b>Import and export</b> and ${native ? 'share' : 'share or download'} the file.</li><li>On the other device, open Import and export and pick the file.</li><li>Choose <b>Merge</b> to keep the progress from both, or <b>Replace</b> to use the file\u2019s version.</li></ol><p>You see what will change before anything happens.</p>`],
+    ['Plan with an AI chat', `<ol><li>In Import and export, choose what to ask and tap <b>Copy for AI</b>.</li><li>Paste it into any AI chat.</li><li>Copy the answer, paste it under Import and tap <b>Check and preview</b>.</li><li>Choose <b>Replace</b> to apply the AI\u2019s changes.</li></ol><p>Whatever you paste into a chat goes to that AI service, so leave out anything private.</p>`],
+    ...(native ? [] : [['Keyboard shortcuts', `<ul class="g-keys"><li><kbd>/</kbd> or <kbd>Ctrl K</kbd><span>Search</span></li><li><kbd>Ctrl Z</kbd><span>Undo</span></li><li><kbd>?</kbd><span>This guide</span></li><li><kbd>Esc</kbd><span>Close what\u2019s on top</span></li></ul>`]]),
+  ];
+  return `<h2>Guide</h2><div class="guide">${sections.map(([title, html], i) => `<details${i ? '' : ' open'}><summary>${title}</summary><div>${html}</div></details>`).join('')}</div>
+<div class="acts"><button class="btn pri" data-m="close">Close</button></div>`;
+}

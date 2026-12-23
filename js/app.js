@@ -10,6 +10,8 @@ import { mergeDocs, replaceDocs, diffDocs, aiPrompt, AI_REQUESTS, isOlder, isUnt
 import { SND, play, saveSound, setVolume, setMusicVolume } from './sound.js';
 import { STATIONS, setStation, initMusic } from './music.js';
 import { ICON_SOURCES } from './icons.js';
+import { PREFS, CHOICES, setPref, applyPrefs } from './prefs.js';
+import { guideView } from './guide.js';
 
 const $ = id => document.getElementById(id);
 const wide = matchMedia('(min-width: 900px)');
@@ -75,9 +77,17 @@ function renderSheet() {
   const html = sheetHtml(), sheet = $('sheet');
   $('sheetBody').innerHTML = html;
   sheet.classList.toggle('open', !!html);
+  if (!html) setTall(false);
   $('main').classList.toggle('with-sheet', !!html);
-  pz.setInset(html && !wide.matches ? sheet.offsetHeight : 0);
+  // An expanded sheet covers the board, so the board keeps the position it had for a normal one.
+  pz.setInset(html && !wide.matches ? Math.min(sheet.offsetHeight, $('main').clientHeight * 0.78) : 0);
   pz.apply();
+}
+
+function setTall(on) {
+  $('sheet').classList.toggle('tall', on);
+  $('grab').setAttribute('aria-expanded', on);
+  $('grab').setAttribute('aria-label', on ? 'Shrink panel' : 'Expand panel');
 }
 
 const renderSaved = () => { $('savedText').textContent = store.saved; };
@@ -153,10 +163,32 @@ function goTo(treeId, focusId) {
 
 /* ---------- modal, toast, menu ---------- */
 
-function modal(html) { $('mbox').innerHTML = html; $('modal').classList.add('on'); $('mbox').querySelector('button')?.focus(); }
-function closeModal() { $('modal').classList.remove('on'); }
-function ask(title, body, okLabel, ok) {
-  modal(`<h2>${esc(title)}</h2><p>${body}</p><div class="acts"><button class="btn pri" id="mOk">${esc(okLabel)}</button><button class="btn" data-m="close">Cancel</button></div>`);
+// While a dialog is open the page behind it is inert, so Tab and screen readers stay inside.
+// Closing gives focus back to whatever had it. Every dialog gets a close button that stays in view.
+let opener = null;
+const behind = on => { for (const el of document.body.children) if (el.id !== 'modal' && el.id !== 'toast') el.inert = on; };
+function modal(html) {
+  const box = $('mbox');
+  if (!$('modal').classList.contains('on')) opener = document.activeElement;
+  box.innerHTML = '<button class="x box-x" data-m="close" aria-label="Close">×</button>' + html;
+  const h = box.querySelector('h2');
+  if (h) { h.id = 'mTitle'; h.tabIndex = -1; }
+  $('modal').classList.add('on');
+  behind(true);
+  box.scrollTop = 0;
+  h?.focus({ preventScroll: true });
+}
+function closeModal() {
+  if (!$('modal').classList.contains('on')) return;
+  $('modal').classList.remove('on');
+  behind(false);
+  opener?.focus?.({ preventScroll: true });
+  opener = null;
+}
+/** A confirm step. danger: the action deletes something, so its button is red and Cancel has the focus. */
+function ask(title, body, okLabel, ok, danger = false) {
+  modal(`<h2>${esc(title)}</h2><p>${body}</p><div class="acts"><button class="btn ${danger ? 'warn' : 'pri'}" id="mOk">${esc(okLabel)}</button><button class="btn" id="mNo" data-m="close">Cancel</button></div>`);
+  $(danger ? 'mNo' : 'mOk').focus();
   $('mOk').onclick = () => { closeModal(); ok(); };
 }
 let toastTimer;
@@ -276,11 +308,11 @@ function setPos(t, f, col, row) {
 /* ---------- events: header, tabs, views ---------- */
 
 $('undoBtn').onclick = () => { if (undo() && ui.sel && !focus()) ui.sel = null; };
-// Speaker in the top bar: sound effects on or off in one tap (music lives in the menu's Sound and music).
+// Speaker in the top bar: sound effects on or off in one tap (music lives in Settings).
 const sndState = () => $('sndBtn').setAttribute('aria-pressed', SND.sfx);
 $('sndBtn').onclick = () => {
   SND.sfx = !SND.sfx; saveSound(); sndState();
-  if (SND.sfx) { play('start'); toast('Sound effects on', 'Music is under the menu: Sound and music.'); }
+  if (SND.sfx) { play('start'); toast('Sound effects on', 'Music and volume are in the menu, under Settings.'); }
   else toast('Sound effects off');
 };
 sndState();
@@ -349,7 +381,7 @@ sheet.addEventListener('click', e => {
     return ask('Delete this tree?', `<b>${esc(t.name)}</b> and its ${t.focuses.length} focuses will be removed. Undo can bring it back.`, 'Delete tree', () => {
       mutate(d => { d.trees = d.trees.filter(x => x.id !== t.id); });
       ui.tab = store.doc.trees[0].id; ui.sel = null; ui.panel = null; saveUi(); renderAll(); showTree();
-    });
+    }, true);
   }
   if (!f) return;
   if (a === 'start') return startFocus(t, f);
@@ -374,7 +406,7 @@ sheet.addEventListener('click', e => {
         t.focuses.forEach(x => { x.requires = x.requires.filter(id => id !== f.id); x.exclusiveWith = x.exclusiveWith.filter(id => id !== f.id); });
       });
       closeSheet();
-    });
+    }, true);
   }
 });
 
@@ -409,17 +441,21 @@ sheet.addEventListener('input', e => {
 });
 sheet.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.id === 'newTask') { e.preventDefault(); sheet.querySelector('[data-act="taskAdd"]').click(); } });
 
-// Drag the sheet's handle down to close it.
+// The sheet's handle: drag up to expand, down to shrink and then close. A tap or Enter toggles.
 {
-  let y0 = null;
-  $('grab').addEventListener('pointerdown', e => { y0 = e.clientY; $('grab').setPointerCapture(e.pointerId); });
-  $('grab').addEventListener('pointermove', e => { if (y0 !== null) sheet.style.transform = `translateY(${Math.max(0, e.clientY - y0)}px)`; });
+  let y0 = null, dragged = false;
+  const isTall = () => sheet.classList.contains('tall');
+  $('grab').addEventListener('pointerdown', e => { y0 = e.clientY; dragged = false; $('grab').setPointerCapture(e.pointerId); });
+  $('grab').addEventListener('pointermove', e => { if (y0 === null) return; if (Math.abs(e.clientY - y0) > 8) dragged = true; sheet.style.transform = `translateY(${Math.max(0, e.clientY - y0)}px)`; });
   $('grab').addEventListener('pointerup', e => {
     if (y0 === null) return;
     const dy = e.clientY - y0;
     y0 = null; sheet.style.transform = '';
-    if (dy > 80) closeSheet();
+    if (dy > 80) { if (isTall()) setTall(false); else closeSheet(); }
+    else if (dy < -40) setTall(true);
   });
+  $('grab').addEventListener('pointercancel', () => { y0 = null; sheet.style.transform = ''; });
+  $('grab').addEventListener('click', () => { if (!dragged) setTall(!isTall()); dragged = false; });
 }
 
 /* ---------- new tree: blank or from a template ---------- */
@@ -470,7 +506,7 @@ async function setDue(f, value) {
   if (value && native) await allowReminders();
 }
 
-// Android app only: one notification at 9:00 on each due date. Websites can't notify reliably
+// Android app only: one notification on each due date, at the hour picked in Settings. Websites can't notify reliably
 // while closed, so there the due dates show in the app instead. Inexact alarms are enough for a
 // morning reminder, and asking for exact ones would send people to a system settings screen.
 const reminders = () => (native ? plugin('LocalNotifications') : null);
@@ -505,7 +541,7 @@ async function syncReminders() {
     const now = Date.now(), list = [];
     for (const t of store.doc.trees) for (const f of t.focuses) {
       if (!f.due || isDone(f)) continue;
-      const [y, mo, d] = f.due.split('-').map(Number), at = new Date(y, mo - 1, d, 9);
+      const [y, mo, d] = f.due.split('-').map(Number), at = new Date(y, mo - 1, d, PREFS.remindHour);
       if (at.getTime() <= now) continue;
       const left = f.tasks.filter(k => !k.done).length;
       list.push({ id: reminderId(t.id + '/' + f.id), title: 'Due today: ' + f.title, body: `${t.name}: ${left} ${left === 1 ? 'task' : 'tasks'} left`, schedule: { at, allowWhileIdle: true }, isExactNotification: false, extra: { tree: t.id, focus: f.id } });
@@ -587,42 +623,62 @@ $('menu').addEventListener('click', e => {
   const a = e.target.closest('[data-menu]')?.dataset.menu;
   if (!a) return;
   toggleMenu(false);
+  $('menuBtn').focus(); // where focus returns when a dialog closes
   if (a === 'newtree') newTreeUI();
   if (a === 'search') searchUI();
   if (a === 'stats') modal(statsView(stats(store.doc), docProgress(store.doc)));
-  if (a === 'sound') soundUI();
+  if (a === 'settings') settingsUI();
+  if (a === 'guide') guideUI();
   if (a === 'about') aboutUI();
   if (a === 'transfer') transferUI();
   if (a === 'install' && installPrompt) { installPrompt.prompt(); installPrompt = null; }
-  if (a === 'reset') {
-    ask('Reset everything?', 'Every tree is replaced by the Getting started example. Your progress is lost unless you undo or have a backup.', 'Reset', async () => {
-      const seed = await (await fetch('data/seed.json')).json();
-      replaceDoc(seed);
-      ui.tab = seed.trees[0].id; ui.sel = null; ui.panel = null; views.clear(); saveUi(); renderAll(); showTree();
-    });
-  }
 });
 
-function soundUI() {
-  modal(`<h2>Sound and music</h2><p class="hint">Everything you hear is played live by the app; there are no audio files.</p>
-<h3>Music</h3>
-<div class="stations" role="radiogroup" aria-label="Music">${Object.entries(STATIONS).map(([k, v]) => `<button role="radio" data-st="${k}" aria-checked="${SND.music === k}">${v}</button>`).join('')}</div>
-<label class="f"><span>Music volume</span><input type="range" id="sMvol" min="0" max="1" step="0.05" value="${SND.mvol}"></label>
-<h3>Effects</h3>
-<label class="sw"><input type="checkbox" id="sSfx" ${SND.sfx ? 'checked' : ''}> Sound effects</label>
+/** One row of choices. key: 'music' or a key of CHOICES in prefs.js. */
+const choices = (key, label, options, cur) => `<div class="stations" role="radiogroup" aria-label="${label}" data-pref="${key}">${options.map(([v, l]) => `<button role="radio" data-v="${v}" aria-checked="${v === cur}">${l}</button>`).join('')}</div>`;
+
+function settingsUI() {
+  const hours = [...CHOICES.remindHour].sort((a, b) => a[0] - b[0]);
+  modal(`<h2>Settings</h2><p class="hint">These apply to this device only.</p>
+<h3>Text size</h3>${choices('text', 'Text size', CHOICES.text, PREFS.text)}
+<label class="sw"><input type="checkbox" id="sCalm" ${PREFS.calm ? 'checked' : ''}> Turn off animations</label>
+<h3>Sound effects</h3>
+<label class="sw"><input type="checkbox" id="sSfx" ${SND.sfx ? 'checked' : ''}> Play sound effects</label>
 <label class="f"><span>Effects volume</span><input type="range" id="sVol" min="0" max="1" step="0.05" value="${SND.vol}"></label>
-<div class="acts"><button class="btn" id="sTest">Play the completion sound</button><button class="btn pri" data-m="close">Close</button></div>`);
-  $('mbox').querySelector('.stations').onclick = e => {
-    const b = e.target.closest('[data-st]');
+<div class="row"><button class="btn" id="sTest">Play the completion sound</button></div>
+<h3>Music</h3>${choices('music', 'Music', Object.entries(STATIONS), SND.music)}
+<label class="f"><span>Music volume</span><input type="range" id="sMvol" min="0" max="1" step="0.05" value="${SND.mvol}"></label>
+${native ? `<h3>Due date notifications</h3><p class="hint">What time to notify you on the day a focus is due.</p>${choices('remindHour', 'Notification time', hours, PREFS.remindHour)}` : ''}
+<h3>Remind me to export a backup</h3><p class="hint">Only when something changed since the last export.</p>${choices('backupDays', 'Backup reminder', CHOICES.backupDays, PREFS.backupDays)}
+<h3>Start over</h3><p class="hint">Replaces every tree with the Getting started example.</p>
+<div class="row"><button class="btn warn" id="sReset">Reset all trees</button></div>
+<div class="acts"><button class="btn pri" data-m="close">Close</button></div>`);
+  $('mbox').querySelectorAll('[data-pref]').forEach(group => group.onclick = e => {
+    const b = e.target.closest('[data-v]'), key = group.dataset.pref;
     if (!b) return;
-    setStation(b.dataset.st);
-    $('mbox').querySelectorAll('[data-st]').forEach(x => x.setAttribute('aria-checked', x === b));
-  };
+    if (key === 'music') setStation(b.dataset.v);
+    else setPref(key, +b.dataset.v);
+    if (key === 'backupDays') checkReminder();
+    if (key === 'remindHour') scheduleReminders();
+    group.querySelectorAll('[data-v]').forEach(x => x.setAttribute('aria-checked', x === b));
+  });
+  $('sCalm').onchange = e => setPref('calm', e.target.checked);
   $('sMvol').oninput = e => setMusicVolume(+e.target.value);
   $('sSfx').onchange = e => { SND.sfx = e.target.checked; saveSound(); sndState(); };
   $('sVol').oninput = e => setVolume(+e.target.value);
   $('sTest').onclick = () => play('complete', true);
+  $('sReset').onclick = resetUI;
 }
+
+function resetUI() {
+  ask('Reset all trees?', 'Every tree is replaced by the Getting started example. Your progress is lost unless you undo or have a backup.', 'Reset all trees', async () => {
+    const seed = await (await fetch('data/seed.json')).json();
+    replaceDoc(seed);
+    ui.tab = seed.trees[0].id; ui.sel = null; ui.panel = null; views.clear(); saveUi(); renderAll(); showTree();
+  }, true);
+}
+
+const guideUI = () => modal(guideView(native));
 
 function aboutUI() {
   const byArtist = {};
@@ -644,7 +700,7 @@ function aboutUI() {
 // Running inside the Android app (Capacitor) rather than a browser.
 const native = !!window.Capacitor?.isNativePlatform?.();
 const plugin = name => window.Capacitor?.Plugins?.[name];
-const LS = { device: 'focustree-device', exported: 'focustree-exported', since: 'focustree-since', snooze: 'focustree-remind-snooze', notifyHint: 'focustree-notify-hint', autoAt: 'focustree-autobackup', autoErr: 'focustree-autobackup-error' };
+const LS = { guide: 'focustree-guide-offered', device: 'focustree-device', exported: 'focustree-exported', since: 'focustree-since', snooze: 'focustree-remind-snooze', notifyHint: 'focustree-notify-hint', autoAt: 'focustree-autobackup', autoErr: 'focustree-autobackup-error' };
 const lsGet = k => { try { return localStorage.getItem(k); } catch { return null; } };
 const lsSet = (k, v) => { try { localStorage.setItem(k, v); } catch { /* ignore */ } };
 
@@ -775,9 +831,9 @@ function checkReminder() {
   if (!lsGet(LS.since)) lsSet(LS.since, new Date(now).toISOString());
   const changed = store.doc.savedAt, exported = lsGet(LS.exported);
   const lastSafe = Date.parse(exported || lsGet(LS.since));
-  const due = changed && (!exported || exported < changed) && now - lastSafe > 7 * DAY && now > Number(lsGet(LS.snooze) || 0);
+  const due = PREFS.backupDays && changed && (!exported || exported < changed) && now - lastSafe > PREFS.backupDays * DAY && now > Number(lsGet(LS.snooze) || 0);
   $('reminder').hidden = !due;
-  if (due) $('reminderText').textContent = exported ? 'No backup for over a week.' : 'You haven\'t backed up your trees yet.';
+  if (due) $('reminderText').textContent = exported ? `No backup for over ${PREFS.backupDays === 7 ? 'a week' : PREFS.backupDays + ' days'}.` : 'You haven\'t backed up your trees yet.';
 }
 $('reminder').addEventListener('click', e => {
   if (e.target.id === 'remindNow') transferUI();
@@ -804,6 +860,7 @@ if (native) plugin('App')?.addListener('backButton', () => {
 document.addEventListener('keydown', e => {
   if (e.key === 'Escape') { closeTop(); return; }
   const typing = /INPUT|TEXTAREA|SELECT/.test(document.activeElement?.tagName);
+  if (e.key === '?' && !typing && !$('modal').classList.contains('on')) { e.preventDefault(); guideUI(); return; }
   if ((e.key === '/' && !typing && !$('modal').classList.contains('on')) || ((e.ctrlKey || e.metaKey) && e.key === 'k')) { e.preventDefault(); searchUI(); return; }
   if ((e.ctrlKey || e.metaKey) && e.key === 'z' && !/INPUT|TEXTAREA/.test(document.activeElement?.tagName)) { e.preventDefault(); $('undoBtn').click(); }
 });
@@ -816,6 +873,7 @@ addEventListener('resize', () => pz?.apply());
 /* ---------- boot ---------- */
 
 async function boot() {
+  applyPrefs();
   pz = panZoom($('viewport'), $('board'), {
     onTap: select,
     onTapEmpty: () => { if (ui.sel || ui.panel) closeSheet(); },
@@ -830,6 +888,10 @@ async function boot() {
   if (ui.view === 'tree') showTree();
   checkReminder();
   if (store.notice) toast(store.notice.head, store.notice.body, { label: 'OK', run() {} });
+  else if (!lsGet(LS.guide)) {
+    lsSet(LS.guide, '1');
+    if (store.doc.trees.every(isUntouchedExample)) toast('New here?', 'The guide explains the medals, lines and tasks.', { label: 'Open guide', run: guideUI });
+  }
   initMusic();
   listenReminders();
   scheduleReminders();

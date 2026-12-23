@@ -37,10 +37,10 @@
     <button role="menuitem" data-menu="newtree">New tree</button>
     <button role="menuitem" data-menu="stats">Stats</button>
     <button role="menuitem" data-menu="transfer">Import and export</button>
-    <button role="menuitem" data-menu="sound">Sound and music</button>
+    <button role="menuitem" data-menu="settings">Settings</button>
+    <button role="menuitem" data-menu="guide">Guide</button>
     <button role="menuitem" data-menu="install" id="installItem" hidden>Install app</button>
     <button role="menuitem" data-menu="about">About and credits</button>
-    <button role="menuitem" data-menu="reset" class="danger">Reset to the example tree</button>
   </div>
 </header>
 <nav class="tabs" id="tabs" role="tablist" aria-label="Trees"></nav>
@@ -53,7 +53,7 @@
   </section>
   <section class="view" id="listView" aria-label="Open now" hidden><div id="list"></div></section>
   <aside class="sheet" id="sheet" aria-live="polite">
-    <div class="grab" id="grab" aria-hidden="true"><i></i></div>
+    <button class="grab" id="grab" aria-label="Expand panel" aria-expanded="false"><i></i></button>
     <div class="sheet-body" id="sheetBody"></div>
   </aside>
 </main>
@@ -64,7 +64,7 @@
   <button data-view="list" aria-current="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6h12M9 12h12M9 18h12"/><path d="M3 6l1.5 1.5L7 5M3 12l1.5 1.5L7 11M3 18l1.5 1.5L7 17"/></svg>Open now <span class="count" id="openCount"></span></button>
 </nav>
 
-<div class="modal" id="modal" role="dialog" aria-modal="true"><div class="box" id="mbox"></div></div>
+<div class="modal" id="modal" role="dialog" aria-modal="true" aria-labelledby="mTitle"><div class="box" id="mbox"></div></div>
 <div class="toast" id="toast" role="status"></div>
 </body>
 </html>

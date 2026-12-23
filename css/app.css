@@ -181,7 +181,8 @@ main { position: relative; flex: 1; overflow: hidden; }
   transform: translateY(105%); transition: transform .22s ease-out; visibility: hidden;
 }
 .sheet.open { transform: none; visibility: visible; }
-.grab { display: grid; place-items: center; height: 22px; flex: none; touch-action: none; cursor: grab; }
+.sheet.tall { height: calc(100% - 6px); max-height: none; }
+.grab { display: grid; place-items: center; width: 100%; height: 28px; padding: 0; background: none; border: 0; flex: none; touch-action: none; cursor: grab; }
 .grab i { width: 44px; height: 4px; background: #6d6850; clip-path: var(--cut4); }
 .sheet-body { overflow-y: auto; padding: 0 16px 20px; overscroll-behavior: contain; }
 @media (min-width: 900px) {
@@ -268,7 +269,10 @@ main { position: relative; flex: 1; overflow: hidden; }
 .modal { position: fixed; inset: 0; background: #000a; display: none; place-items: center; padding: 16px; z-index: 50; }
 .modal.on { display: grid; }
 .box { background: linear-gradient(#262a21, #1d2019 140px); box-shadow: inset 0 2px 0 var(--brass), inset 0 0 0 1px #4b4733; clip-path: polygon(12px 0, calc(100% - 12px) 0, 100% 12px, 100% calc(100% - 12px), calc(100% - 12px) 100%, 12px 100%, 0 calc(100% - 12px), 0 12px); max-width: 560px; width: 100%; padding: 22px 20px 20px; max-height: 90dvh; overflow: auto; }
-.box h2 { font-size: 24px; margin-bottom: 10px; }
+.box h2 { font-size: 24px; margin-bottom: 10px; padding-right: 48px; }
+.box h2:focus { outline: none; } /* focused only so screen readers announce the dialog */
+.box-x { position: sticky; top: 0; float: right; z-index: 3; margin: -8px -6px 0 0; }
+.box-x:focus-visible { outline-offset: -4px; }
 .box p { margin: 0 0 8px; }
 .box input[type=range] { width: 100%; accent-color: #c99a3e; min-height: 36px; }
 .box input[type=file] { font-size: 15px; padding: 8px 0; max-width: 100%; }
@@ -387,3 +391,25 @@ main { position: relative; flex: 1; overflow: hidden; }
 
 /* ---------- import notes ---------- */
 .note.info { box-shadow: inset 3px 0 0 var(--brass); background: #2a2614; }
+
+/* ---------- settings and guide ---------- */
+
+/* Text size (Settings): scales what's read, not the frame around it, so nothing outgrows the screen. */
+#sheetBody > *, #list > *, #mbox > :not(.box-x) { zoom: var(--text, 1); }
+body.calm *, body.calm *::before, body.calm *::after { animation: none !important; transition: none !important; }
+.quick-add { margin-top: 6px; }
+.guide { margin-top: 22px; }
+.stations[data-pref=text] { grid-template-columns: repeat(3, 1fr); }
+.guide details { margin-bottom: 6px; background: #1a1d16; box-shadow: var(--lit), inset 0 0 0 1px #3e3c2f; clip-path: var(--cut4); }
+.guide summary { min-height: 48px; padding: 12px 14px; font: 500 17px/24px var(--head); cursor: pointer; }
+.guide summary:focus-visible { outline: 2px solid var(--gold); outline-offset: -4px; }
+.guide details[open] summary { color: var(--gold); }
+.guide details > div { padding: 0 14px 10px; }
+.guide ol, .guide ul { margin: 0 0 8px; padding-left: 20px; }
+.guide li { margin-bottom: 6px; }
+.guide .g-states, .guide .g-lines, .guide .g-keys { list-style: none; padding: 0; }
+.g-states li, .g-lines li, .g-keys li { display: flex; align-items: center; gap: 12px; }
+.g-states svg, .g-line { flex: none; }
+.g-text { display: block; margin-top: 2px; }
+.g-line path { fill: none; }
+.guide kbd { padding: 1px 8px; background: #14160f; box-shadow: inset 0 0 0 1px #6d6850; font: 500 14px/22px var(--head); }
