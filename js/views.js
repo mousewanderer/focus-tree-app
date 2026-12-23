@@ -3,7 +3,7 @@
 // app.js delegates events by data-act / data-task / data-f attributes on the markup below.
 
 import { badge, iconSvg, ICON_NAMES } from './icons.js';
-import { byId, status, isDone, progress, openNow, LABEL, completedAt, dueInfo, dueText } from './logic.js';
+import { byId, status, isDone, progress, openNow, LABEL, completedAt, dueInfo, dueText, dependents } from './logic.js';
 
 const REPEAT_LABEL = { daily: 'Daily', weekly: 'Weekly' };
 import { PALETTE } from './format.js';
@@ -93,8 +93,9 @@ export function editTree(tree, canDelete) {
 
 export function editFocus(tree, f) {
   const others = tree.focuses.filter(x => x.id !== f.id);
-  const checks = (attr, list) => others.length
-    ? `<div class="checks">${others.map(x => `<label><input type="checkbox" data-${attr}="${esc(x.id)}" ${list.includes(x.id) ? 'checked' : ''}>${esc(x.title)}</label>`).join('')}</div>`
+  const below = dependents(tree, f.id); // requiring one of these would make a loop
+  const checks = (attr, list, off = new Set()) => others.length
+    ? `<div class="checks">${others.map(x => `<label><input type="checkbox" data-${attr}="${esc(x.id)}" ${list.includes(x.id) ? 'checked' : ''}${off.has(x.id) && !list.includes(x.id) ? ' disabled' : ''}>${esc(x.title)}</label>`).join('')}</div>`
     : '<span class="hint">No other focuses yet.</span>';
   return `<div class="sh-head"><h2 class="grow">Edit focus</h2>${closeBtn}</div>
 <label class="f"><span>Title</span><input type="text" data-f="title" value="${esc(f.title)}"></label>
@@ -105,7 +106,7 @@ ${dueField(f)}
 <div class="trow"><input type="text" id="newTask" placeholder="New task" enterkeyhint="done"><button data-act="taskAdd" aria-label="Add task">+</button></div>
 <p class="hint">A daily or weekly task unticks itself when a new day or week starts, until the focus is completed.</p></div>
 <div class="f"><span>Icon</span><div class="icons">${ICON_NAMES.map(k => `<button data-act="icon" data-ic="${k}" aria-label="${k}" aria-pressed="${f.icon === k}">${iconSvg(k)}</button>`).join('')}</div></div>
-<div class="f"><span>Requires</span>${checks('req', f.requires)}
+<div class="f"><span>Requires</span>${checks('req', f.requires, below)}${below.size ? '<p class="hint">Greyed-out focuses already depend on this one.</p>' : ''}
 <label class="sw"><input type="checkbox" data-f="requireAny" ${f.requireAny ? 'checked' : ''}>Any one is enough (dashed line)</label></div>
 <div class="f"><span>Mutually exclusive with</span>${checks('ex', f.exclusiveWith)}</div>
 <div class="pos"><label class="f"><span>Column</span><input type="number" min="0" max="40" inputmode="numeric" data-f="col" value="${f.col}"></label><label class="f"><span>Row</span><input type="number" min="0" max="40" inputmode="numeric" data-f="row" value="${f.row}"></label>

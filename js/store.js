@@ -6,10 +6,10 @@
 
 import { normalize } from './format.js';
 
-const DB_NAME = 'focustree', STORE = 'kv', KEY = 'doc';
+const DB_NAME = 'focustree', STORE = 'kv', KEY = 'doc', BROKEN_KEY = 'doc-unreadable';
 const UNDO_LIMIT = 60, COALESCE_MS = 1500, SAVE_DELAY = 300;
 
-export const store = { doc: null, undo: [], saved: 'Loading' };
+export const store = { doc: null, undo: [], saved: 'Loading', notice: null };
 const listeners = new Set();
 let lastKey = '', lastAt = 0, saveTimer = null;
 
@@ -53,12 +53,25 @@ async function readSaved() {
   return null;
 }
 
-/** Loads the saved document, or the starter trees on first run. */
+/**
+ * Loads the saved document, or the starter trees on first run. A requirement loop in saved data is
+ * repaired; data that can't be repaired is kept under its own key, so the starter trees never
+ * overwrite it. store.notice then says what happened, as {head, body}.
+ */
 export async function load() {
   let saved = await readSaved();
   if (saved) {
-    const { doc } = normalize(saved);
-    if (doc) saved = doc; else saved = null;
+    let { doc } = normalize(saved);
+    if (!doc) {
+      const r = normalize(saved, { breakLoops: true });
+      doc = r.doc;
+      if (doc) store.notice = { head: 'A loop in your trees was repaired', body: r.fixes.filter(x => x.includes('no longer requires')).join(' ') };
+      else {
+        await idbPut(BROKEN_KEY, saved);
+        store.notice = { head: 'Your saved trees could not be opened', body: 'A copy is kept on this device. Import your latest backup to carry on.' };
+      }
+    }
+    saved = doc;
   }
   if (!saved) {
     const res = await fetch('data/seed.json');

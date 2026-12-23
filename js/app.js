@@ -3,7 +3,7 @@
 
 import { store, load, mutate, adjust, replaceDoc, undo, subscribe } from './store.js';
 import { renderBoard, panZoom, boardSize } from './board.js';
-import { byId, status, isDone, progress, docProgress, openNow, wouldClose, unlockedBy, stats, resetRepeats, search } from './logic.js';
+import { byId, status, isDone, progress, docProgress, openNow, wouldClose, unlockedBy, stats, resetRepeats, search, dependents } from './logic.js';
 import { normalize, parseImport, newFocus, PALETTE } from './format.js';
 import { detail, overview, openList, editTree, editFocus, importPreview, statsView, templatePicker, searchResults, esc } from './views.js';
 import { mergeDocs, replaceDocs, diffDocs, aiPrompt, AI_REQUESTS, isOlder, isUntouchedExample } from './sync.js';
@@ -384,7 +384,7 @@ sheet.addEventListener('change', e => {
   if (el.dataset.task !== undefined) return toggleTask(t, f, +el.dataset.task);
   if (el.dataset.due !== undefined) return setDue(f, el.value);
   if (el.dataset.rep !== undefined) return mutate(() => { const k = f.tasks[+el.dataset.rep]; if (el.value) k.repeat = el.value; else delete k.repeat; });
-  if (el.dataset.req) { const id = el.dataset.req; return mutate(() => { f.requires = el.checked ? [...f.requires, id] : f.requires.filter(x => x !== id); }); }
+  if (el.dataset.req) { const id = el.dataset.req; if (el.checked && dependents(t, f.id).has(id)) { renderAll(); return; } return mutate(() => { f.requires = el.checked ? [...f.requires, id] : f.requires.filter(x => x !== id); }); }
   if (el.dataset.ex) {
     const o = m.get(el.dataset.ex);
     return mutate(() => {
@@ -829,6 +829,7 @@ async function boot() {
   renderAll();
   if (ui.view === 'tree') showTree();
   checkReminder();
+  if (store.notice) toast(store.notice.head, store.notice.body, { label: 'OK', run() {} });
   initMusic();
   listenReminders();
   scheduleReminders();

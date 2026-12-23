@@ -236,6 +236,7 @@ main { position: relative; flex: 1; overflow: hidden; }
 .f textarea { min-height: 76px; resize: vertical; }
 .trow { display: flex; gap: 6px; margin-bottom: 4px; }
 .trow input { flex: 1; }
+.checks label:has(:disabled) { opacity: .45; }
 /* An existing task: its text gets the full width, the controls sit under it. */
 .trow.task { flex-wrap: wrap; margin-bottom: 12px; }
 .trow.task input { flex: 1 0 100%; }

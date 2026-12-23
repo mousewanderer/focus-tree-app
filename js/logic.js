@@ -111,6 +111,16 @@ export function stats(doc, now = new Date()) {
   return { weeks, week: weeks[7], ticks: ticks.length, undated, streak, longest, completed: done.length, recent: done.slice(0, 5) };
 }
 
+/** Ids of every focus that depends on this one, directly or not. Requiring any of them would make a loop. */
+export function dependents(tree, id) {
+  const out = new Set(), todo = [id];
+  while (todo.length) {
+    const p = todo.pop();
+    for (const f of tree.focuses) if (f.requires.includes(p) && !out.has(f.id)) { out.add(f.id); todo.push(f.id); }
+  }
+  return out;
+}
+
 /* ---------- repeating tasks ---------- */
 
 /** Start of the period a repeating task's tick counts for: local midnight today, or this Monday. */

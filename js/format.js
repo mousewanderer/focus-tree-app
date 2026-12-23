@@ -172,7 +172,7 @@ const idList = v => (Array.isArray(v) ? v.filter(x => typeof x === 'string' && x
  * Optional keys are kept only when valid: a ticked task's "doneAt" time, a task's "repeat" and its
  * "history" of earlier tick times, and a focus's "due" date.
  */
-export function normalize(input) {
+export function normalize(input, { breakLoops = false } = {}) {
   const errors = [], fixes = [];
   const kind = detect(input);
   if (!kind) return { doc: null, errors: ['This is not a focus tree file: it needs a "trees" list.'], fixes };
@@ -250,7 +250,14 @@ export function normalize(input) {
       const o = m.get(id);
       if (!o.exclusiveWith.includes(f.id)) { o.exclusiveWith.push(f.id); fixes.push(`${where}, the exclusive link between "${f.title}" and "${o.title}" was only on one side; it now holds on both.`); }
     }
-    const loop = findLoop(tree.focuses);
+    let loop = findLoop(tree.focuses);
+    // Opening saved data must never fail over a loop, so there one link of it is dropped instead.
+    while (loop && breakLoops) {
+      const f = m.get(loop.at(-2)), id = loop.at(-1);
+      f.requires = f.requires.filter(x => x !== id);
+      fixes.push(`${where}, "${f.title}" no longer requires "${m.get(id).title}", because the two depended on each other.`);
+      loop = findLoop(tree.focuses);
+    }
     if (loop) errors.push(`${where}, the requirements form a loop: ${loop.map(id => `"${m.get(id).title}"`).join(' → ')}.`);
     else placeFocuses(tree, m, where, fixes);
     doc.trees.push(tree);
