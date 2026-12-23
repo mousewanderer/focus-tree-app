@@ -233,7 +233,7 @@ main { position: relative; flex: 1; overflow: hidden; }
 /* edit forms */
 .f { display: grid; gap: 4px; margin-bottom: 12px; }
 .f > span { font: 500 14px var(--head); color: var(--dim); }
-.f input[type=text], .f input[type=number], .f textarea, .trow input { width: 100%; font-size: 16px; padding: 9px 10px; background: #14160f; border: 1px solid #4e4b3a; border-radius: 2px; }
+.f input[type=text], .f input[type=password], .f input[type=number], .f textarea, .trow input { width: 100%; font-size: 16px; padding: 9px 10px; background: #14160f; border: 1px solid #4e4b3a; border-radius: 2px; }
 .f textarea { min-height: 76px; resize: vertical; }
 .trow { display: flex; gap: 6px; margin-bottom: 4px; }
 .trow input { flex: 1; }
@@ -305,7 +305,7 @@ main { position: relative; flex: 1; overflow: hidden; }
 
 .box .row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .box select { min-height: 44px; background: #14160f; border: 1px solid #4e4b3a; color: var(--ink); padding: 0 8px; border-radius: 2px; }
-.box input[type=text] { width: 100%; min-height: 44px; font-size: 16px; padding: 8px 10px; background: #14160f; border: 1px solid #4e4b3a; border-radius: 2px; }
+.box input[type=text], .box input[type=password] { width: 100%; min-height: 44px; font-size: 16px; padding: 8px 10px; background: #14160f; border: 1px solid #4e4b3a; border-radius: 2px; }
 .modes { display: grid; gap: 10px; margin-top: 10px; }
 @media (min-width: 640px) { .modes { grid-template-columns: 1fr 1fr; } }
 .mode { background: #191c15; box-shadow: inset 0 2px 0 #57533f, inset 0 0 0 1px #33362b; clip-path: var(--cut8); padding: 12px 12px 12px; display: flex; flex-direction: column; gap: 4px; }
@@ -444,3 +444,6 @@ body.calm *, body.calm *::before, body.calm *::after { animation: none !importan
 .bubble .ask { display: flex; gap: 6px; margin-top: 10px; clear: both; }
 .bubble .ask input { flex: 1; min-height: 44px; padding: 8px 10px; font-size: 16px; background: #14160f; border: 1px solid #4e4b3a; border-radius: 2px; }
 .box textarea.plan { font: 16px/1.45 "Barlow Semi Condensed", sans-serif; }
+.plan-list { margin: 8px 0 0; padding-left: 18px; font-size: 14px; color: #cfc8ae; clear: both; }
+.plan-list li { margin-top: 4px; overflow-wrap: anywhere; }
+.bubble.busy p { opacity: .7; }

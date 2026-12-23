@@ -6,7 +6,7 @@ import { store } from './store.js';
 // Running inside the Android app (Capacitor) rather than a browser.
 export const native = !!window.Capacitor?.isNativePlatform?.();
 export const plugin = name => window.Capacitor?.Plugins?.[name];
-export const LS = { guide: 'focustree-guide-offered', device: 'focustree-device', exported: 'focustree-exported', since: 'focustree-since', snooze: 'focustree-remind-snooze', notifyHint: 'focustree-notify-hint', autoAt: 'focustree-autobackup', autoErr: 'focustree-autobackup-error' };
+export const LS = { guide: 'focustree-guide-offered', aiKey: 'focustree-ai-key', device: 'focustree-device', exported: 'focustree-exported', since: 'focustree-since', snooze: 'focustree-remind-snooze', notifyHint: 'focustree-notify-hint', autoAt: 'focustree-autobackup', autoErr: 'focustree-autobackup-error' };
 export const lsGet = k => { try { return localStorage.getItem(k); } catch { return null; } };
 export const lsSet = (k, v) => { try { localStorage.setItem(k, v); } catch { /* ignore */ } };
 

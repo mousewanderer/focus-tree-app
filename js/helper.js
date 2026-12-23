@@ -1,5 +1,6 @@
 // The helper's brain: what it suggests and how it answers. Rules only, worked out on this device; it
-// is not an AI model and sends nothing anywhere. Pure functions: Node tests import this module.
+// is not an AI model and sends nothing anywhere. With a free AI connected (ai.js), typed questions go there
+// first and these rules are the fallback. Pure functions: Node tests import this module.
 //
 // A reply is { text, actions }, where an action is { label, do, ... } and `do` is one of:
 //   open (tree, focus) | edit (tree, focus) | write (goal) | ai (goal) | build (plan) | guide | stats | transfer
@@ -100,6 +101,8 @@ const TOPICS = [
   [/\b(widget|home screen)\b/, 'The Android app has a home-screen widget. Add it from Settings.'],
   [/\b(sound|music|mute|text size|font|animation|settings?|hide you|turn you off)\b/, 'Settings, in the menu, has text size, sound, music and animations. You can hide me there too.'],
 ];
+/** The how-to answers, which the AI gets as its facts about the app. */
+export const HELP = TOPICS.map(([, text]) => text);
 const NEXT = /\b(what('?s| is| should| do| can| now)?.*\b(next|now|do|start|first)|next|suggest|bored)\b/;
 const PLAN = /^(please |can you |could you |help me |i want to |i want a )*(make|build|create|plan|draw up|write|start)\b.*|\b(new|a) (plan|tree) (for|to|about)\b/;
 const STRIP = /^((please|can you|could you|help me|i want to|i want a|make|build|create|plan|draw up|write|start|me|a|an|my|new|tree|for|to|about|called)\b\s*)+:?\s*/i;
@@ -109,7 +112,7 @@ export function answer(text, doc, sel = {}, now = new Date()) {
   const raw = String(text).trim(), t = raw.toLowerCase();
   if (!t) return suggestions(doc, now)[0];
   if (/^(hi|hello|hey|yo|good (morning|evening|afternoon))\b/.test(t) && t.length < 20) return { ...suggestions(doc, now)[0], text: 'Hello! ' + suggestions(doc, now)[0].text };
-  if (/\b(who|what) are you\b|\bare you (an? )?(ai|bot|real|clippy)/.test(t)) return { text: 'I\u2019m Sarge, a small helper built into this app. I follow simple rules and work offline; I\u2019m not an AI chat. For new ideas I can write a request for one.', actions: [{ label: 'Ask an AI chat', do: 'ai', goal: '' }] };
+  if (/\b(who|what) are you\b|\bare you (an? )?(ai|bot|real|clippy)/.test(t)) return { text: 'I\u2019m Sarge, a small helper built into this app. On my own I follow simple rules and work offline; I\u2019m not an AI. Connect a free one and I can think up plans too.', actions: [{ label: 'Ask an AI chat', do: 'ai', goal: '' }] };
 
   const asks = /^(how|where|why|what|when|can i|do i|is there)\b|\?$/.test(t);
   if (/\bwhy\b/.test(t) && sel.focus) return explain(sel.tree, sel.focus);
@@ -121,7 +124,7 @@ export function answer(text, doc, sel = {}, now = new Date()) {
   }
   if (!asks && PLAN.test(t)) {
     const goal = raw.replace(STRIP, '').replace(/[.!]+$/, '').trim();
-    return { text: goal ? `${q(cap(goal))}: good one. I can\u2019t think up the steps myself. Write them here and I\u2019ll link them, or I\u2019ll prepare a request for a free AI chat.` : 'What\u2019s the goal? Write it with its steps, or let a free AI chat suggest them.', actions: [{ label: 'Write the steps', do: 'write', goal: cap(goal) }, { label: 'Ask an AI chat', do: 'ai', goal }] };
+    return { text: goal ? `${q(cap(goal))}: good one. On my own I can\u2019t think up the steps. Write them here and I\u2019ll link them, or use a free AI.` : 'What\u2019s the goal? Write it with its steps, or let a free AI suggest them.', actions: [{ label: 'Write the steps', do: 'write', goal: cap(goal) }, { label: 'Ask an AI chat', do: 'ai', goal }] };
   }
   const topic = TOPICS.find(([re]) => re.test(t));
   if (asks && topic) return { text: topic[1], actions: [topic[2] || GUIDE] };

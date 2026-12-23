@@ -8,12 +8,13 @@ export const CHOICES = {
   backupDays: [[7, 'Weekly'], [14, 'Every 2 weeks'], [30, 'Monthly'], [0, 'Never']],
   remindHour: [[9, '9:00'], [6, '6:00'], [7, '7:00'], [8, '8:00'], [12, '12:00'], [17, '17:00'], [20, '20:00']],
 };
-export const PREFS = { text: 1, backupDays: 7, remindHour: 9, calm: false, helper: true };
+export const PREFS = { text: 1, backupDays: 7, remindHour: 9, calm: false, helper: true, aiShare: true };
 try {
   const s = JSON.parse(localStorage.getItem(KEY) || '{}');
   for (const k of Object.keys(CHOICES)) if (CHOICES[k].some(([v]) => v === s[k])) PREFS[k] = s[k];
   PREFS.calm = s.calm === true;
   PREFS.helper = s.helper !== false;
+  PREFS.aiShare = s.aiShare !== false;
 } catch { /* defaults */ }
 
 export function applyPrefs() {

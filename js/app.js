@@ -16,7 +16,7 @@ import { $, modal, closeModal, ask, toast } from './dialogs.js';
 import { native, plugin, LS, lsGet, lsSet } from './device.js';
 import { allowReminders, scheduleReminders, listenReminders, scheduleWidget, listenWidget, listenTicks, collectTicks, pinWidget, autoBackup } from './android.js';
 import { transferUI, checkReminder, initTransfer } from './transfer.js';
-import { initHelper, showHelper, helperOpen, closeHelper, dailyTip } from './helper-ui.js';
+import { initHelper, showHelper, helperOpen, closeHelper, dailyTip, connectUI, aiOn } from './helper-ui.js';
 
 const wide = matchMedia('(min-width: 900px)');
 const UI_KEY = 'focustree-ui';
@@ -556,6 +556,7 @@ function settingsUI() {
 <label class="sw"><input type="checkbox" id="sCalm" ${PREFS.calm ? 'checked' : ''}> Turn off animations</label>
 <h3>Helper</h3>
 <label class="sw"><input type="checkbox" id="sHelper" ${PREFS.helper ? 'checked' : ''}> Show Sarge on the tree</label>
+<div class="row"><button class="btn" id="sAi">${aiOn() ? 'Sarge\u2019s AI: connected' : 'Give Sarge a real AI (free)'}</button></div>
 <h3>Sound effects</h3>
 <label class="sw"><input type="checkbox" id="sSfx" ${SND.sfx ? 'checked' : ''}> Play sound effects</label>
 <label class="f"><span>Effects volume</span><input type="range" id="sVol" min="0" max="1" step="0.05" value="${SND.vol}"></label>
@@ -578,6 +579,7 @@ ${native ? `<h3>Home-screen widget</h3><p class="hint" id="sWidgetText" role="st
     group.querySelectorAll('[data-v]').forEach(x => x.setAttribute('aria-checked', x === b));
   });
   $('sHelper').onchange = e => { setPref('helper', e.target.checked); showHelper(); };
+  $('sAi').onclick = connectUI;
   $('sCalm').onchange = e => setPref('calm', e.target.checked);
   $('sMvol').oninput = e => setMusicVolume(+e.target.value);
   $('sSfx').onchange = e => { SND.sfx = e.target.checked; saveSound(); sndState(); };
@@ -602,7 +604,7 @@ function aboutUI() {
   const byArtist = {};
   for (const [name, artist] of Object.values(ICON_SOURCES)) (byArtist[artist] ??= []).push(name);
   modal(`<h2>About and credits</h2>
-<p>Focus tree is a to-do list laid out like a strategy game's national focus tree. Your trees stay on this device; nothing is sent anywhere unless you export it.</p>
+<p>Focus tree is a to-do list laid out like a strategy game's national focus tree. Your trees stay on this device; nothing is sent anywhere unless you export it or connect Sarge to an AI.</p>
 <h3>Icons</h3>
 <p class="hint">From <a href="https://game-icons.net" target="_blank" rel="noopener">game-icons.net</a>, licensed under <a href="https://creativecommons.org/licenses/by/3.0/" target="_blank" rel="noopener">CC BY 3.0</a>. Artists: ${Object.keys(byArtist).map(esc).join(', ')}.</p>
 <details class="chg"><summary>Which icon is by whom</summary><ul>${Object.entries(byArtist).map(([a, n]) => `<li><b>${esc(a)}</b>: ${n.map(esc).join(', ')}</li>`).join('')}<li><b>Lorc</b>: crossed-swords (marks exclusive paths)</li></ul></details>

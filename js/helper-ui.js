@@ -2,13 +2,14 @@
 // What it says comes from helper.js.
 
 import { store, mutate } from './store.js';
-import { suggestions, answer, parsePlan, planTree, planRequest } from './helper.js';
+import { suggestions, answer, parsePlan, planTree, planRequest, HELP } from './helper.js';
+import { AI_URL, AI_KEYS_PAGE, AI_MODELS, aiRequest, readReply, applyProposal, aiError, tryNext } from './ai.js';
 import { aiPrompt } from './sync.js';
 import { PALETTE } from './format.js';
 import { esc } from './views.js';
-import { PREFS } from './prefs.js';
+import { PREFS, setPref } from './prefs.js';
 import { $, modal, closeModal, toast } from './dialogs.js';
-import { lsGet, lsSet } from './device.js';
+import { LS, lsGet, lsSet } from './device.js';
 
 const TIP_KEY = 'focustree-helper-tip';
 // Original drawing: the app's medal with a peaked cap, eyes and a moustache.
@@ -19,7 +20,8 @@ const FACE = `<svg viewBox="0 0 64 64" width="56" height="56" aria-hidden="true"
 <path d="M32 42c-3-2.5-8-1.5-10 1.5 4 .3 7 1.5 10-.2 3 1.7 6 .5 10 .2-2-3-7-4-10-1.5z" fill="#d2a94e"/>
 <path d="M14 21c4-11 32-11 36 0l-3 3H17z" fill="#3a4030" stroke="#151510" stroke-width="1.5"/><path d="M15 23c8-3 26-3 34 0l-2 4c-8-3-22-3-30 0z" fill="#12140f"/><circle cx="32" cy="17" r="2.6" fill="url(#gGold)"/></svg>`;
 
-let page, actions = [];
+let page, actions = [], turns = [], asking = null;
+export const aiOn = () => !!lsGet(LS.aiKey);
 const root = () => $('helper');
 export const helperOpen = () => root().classList.contains('talk');
 
@@ -36,13 +38,14 @@ export function initHelper(p) {
   root().addEventListener('submit', e => {
     e.preventDefault();
     const i = $('helperAsk');
-    if (i.value.trim()) say(answer(i.value, store.doc, page.selected()), true);
+    if (i.value.trim() && !asking) ask(i.value.trim());
   });
   showHelper();
 }
 export function showHelper() { root().hidden = !PREFS.helper; if (!PREFS.helper) closeHelper(); }
 
 export function closeHelper() {
+  asking?.abort(); asking = null;
   const inside = $('helperBubble').contains(document.activeElement);
   root().classList.remove('talk');
   $('helperBubble').innerHTML = '';
@@ -51,14 +54,94 @@ export function closeHelper() {
 }
 
 function say(reply, focusInput) {
-  actions = reply.actions || [];
+  actions = [...(reply.actions || [])];
+  // Without an AI connected, wherever a chat would help, offer to connect one first.
+  const chat = actions.findIndex(a => a.do === 'ai');
+  if (chat >= 0 && !aiOn()) actions.splice(chat, 0, { label: 'Connect a free AI', do: 'connect' });
   $('helperBubble').innerHTML = `<button class="x" data-shut aria-label="Close">×</button><p aria-live="polite">${esc(reply.text)}</p>
+${reply.items?.length ? `<ul class="plan-list">${reply.items.map(x => `<li>${esc(x)}</li>`).join('')}</ul>` : ''}
 ${actions.length ? `<div class="acts">${actions.map((a, i) => `<button class="btn${i ? '' : ' pri'}" data-do="${i}">${esc(a.label)}</button>`).join('')}</div>` : ''}
-<form class="ask"><input type="text" id="helperAsk" placeholder="Ask, or type a plan" aria-label="Ask Sarge" enterkeyhint="send" autocomplete="off"><button class="btn" aria-label="Send">Ask</button></form>`;
+<form class="ask"><input type="text" id="helperAsk" placeholder="${aiOn() ? 'Ask me anything' : 'Ask, or type a plan'}" aria-label="Ask Sarge" enterkeyhint="send" autocomplete="off"><button class="btn" aria-label="Send">Ask</button></form>`;
   root().classList.add('talk');
   $('helperFace').setAttribute('aria-expanded', true);
   // On a phone the keyboard would cover the answer, so the box is only focused with a real keyboard.
   if (focusInput && matchMedia('(hover: hover)').matches) $('helperAsk').focus();
+}
+
+/* ---------- the AI ---------- */
+
+/** Answers typed text: with the AI when one is connected, otherwise (or when it fails) with the rules. */
+async function ask(text) {
+  const sel = page.selected();
+  if (!aiOn()) return say(answer(text, store.doc, sel), true);
+  const mine = asking = new AbortController(), share = PREFS.aiShare;
+  say({ text: 'Thinking\u2026' }, true);
+  $('helperBubble').classList.add('busy');
+  let reply, failed = aiError(0);
+  const timer = setTimeout(() => mine.abort(), 30000);
+  try {
+    for (const model of AI_MODELS) {
+      const res = await fetch(AI_URL + 'chat/completions', {
+        method: 'POST', signal: mine.signal, headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + lsGet(LS.aiKey) },
+        body: JSON.stringify(aiRequest(text, { doc: store.doc, tree: sel.tree, focus: sel.focus, share, help: HELP, turns, model })),
+      });
+      const body = await res.json().catch(() => ({}));
+      reply = res.ok ? readReply(body.choices?.[0]?.message?.content, store.doc, sel.tree?.id, share) : null;
+      if (reply) break;
+      failed = aiError(res.status, body.error?.message);
+      if (!res.ok && !tryNext(res.status, body.error?.message)) break;
+    }
+  } catch { /* offline, blocked or too slow: failed says so */ }
+  clearTimeout(timer);
+  if (asking !== mine) return; // closed meanwhile
+  asking = null;
+  $('helperBubble').classList.remove('busy');
+  if (reply) {
+    // The proposal is part of what it said, so "make it shorter" works.
+    turns.push({ role: 'user', content: text }, { role: 'assistant', content: [reply.text, ...reply.items].join('\n') });
+    turns = turns.slice(-6);
+    return say(reply, true);
+  }
+  const plain = answer(text, store.doc, sel);
+  say({ text: `${failed.text} Without it: ${plain.text}`, actions: failed.key ? [{ label: 'Check the key', do: 'connect' }, ...plain.actions] : plain.actions }, true);
+}
+
+function apply(proposal) {
+  const done = applyProposal(store.doc, proposal, PALETTE[store.doc.trees.length % PALETTE.length]);
+  if (!done) { toast('That no longer fits', 'The tree has changed since. Ask Sarge again.'); return; }
+  mutate(d => { const i = d.trees.findIndex(t => t.id === done.tree.id); if (i < 0) d.trees.push(done.tree); else d.trees[i] = done.tree; });
+  if (proposal.kind === 'tree') page.addTree(done.tree.id); else page.goTo(done.tree.id, done.focus);
+  toast('Added to ' + done.tree.name, 'The undo arrow takes it back.');
+}
+
+/** Connecting, checking and removing the AI key. */
+export function connectUI() {
+  const on = aiOn();
+  modal(`<h2>${on ? 'Sarge\u2019s AI' : 'Give Sarge a real AI'}</h2>
+<p>${on ? 'Connected to Groq.' : 'Sarge can use an AI model through Groq. It\u2019s free, with no card needed: about 100 questions a day.'}</p>
+${on ? '' : `<ol class="hint"><li><a href="${AI_KEYS_PAGE}" target="_blank" rel="noopener noreferrer">Open console.groq.com/keys</a> and sign in.</li><li>Tap Create API Key, and copy the key.</li><li>Paste it here.</li></ol>`}
+<label class="f"><span>${on ? 'Use another key' : 'Your Groq key'}</span><input type="password" id="aiKey" placeholder="gsk_\u2026" autocomplete="off" spellcheck="false"></label>
+<label class="sw"><input type="checkbox" id="aiShare" ${PREFS.aiShare ? 'checked' : ''}> Let Sarge read the tree I\u2019m on</label>
+<p class="hint">Each question goes to Groq over the internet. With this on, so do the open tree\u2019s titles, tasks, dates and progress, and the names of your other trees. Notes and rewards are never sent. Groq says it doesn\u2019t keep questions, except to look into faults or abuse. Don\u2019t give it anything secret.</p>
+<p class="hint">The key stays on this device and isn\u2019t in your backups. Anyone using this device could use it.</p>
+<div class="hint" id="aiKeyMsg" role="status"></div>
+<div class="acts"><button class="btn pri" id="aiConnect">${on ? 'Save' : 'Connect'}</button>${on ? '<button class="btn warn" id="aiOff">Disconnect</button>' : ''}<button class="btn" data-m="close">Close</button></div>`);
+  $('aiShare').onchange = e => { setPref('aiShare', e.target.checked); turns = []; };
+  if (on) $('aiOff').onclick = () => { lsSet(LS.aiKey, ''); turns = []; closeModal(); toast('AI disconnected', 'Sarge follows simple rules again. You can also delete the key at console.groq.com/keys.'); };
+  $('aiConnect').onclick = async () => {
+    const key = $('aiKey').value.trim(), msg = $('aiKeyMsg'), b = $('aiConnect');
+    if (!key) { if (on) closeModal(); else msg.textContent = 'Paste your key first.'; return; }
+    if (!/^[\x21-\x7e]+$/.test(key)) { msg.textContent = 'That doesn\u2019t look like a key. Copy it again.'; return; }
+    b.disabled = true; msg.textContent = 'Checking the key\u2026';
+    let code = 0;
+    try { code = (await fetch(AI_URL + 'models', { headers: { Authorization: 'Bearer ' + key }, signal: AbortSignal.timeout(15000) })).status; } catch { /* 0: not reached */ }
+    if (!b.isConnected) return; // the dialog was closed
+    b.disabled = false;
+    if (code !== 200) { msg.textContent = code ? aiError(code).text + ' Copy it again, or make a new one.' : 'Groq can\u2019t be reached. Check your connection.'; return; }
+    lsSet(LS.aiKey, key); turns = [];
+    closeModal();
+    say({ text: 'AI connected. Tell me a goal and I\u2019ll draw up a plan, or ask what to do next.' }, true);
+  };
 }
 
 /** One unasked tip a day, a few seconds after the app opens, and never over something else. */
@@ -82,6 +165,8 @@ function act(a) {
   if (a.do === 'write') writePlan(a.goal);
   if (a.do === 'ai') askAi(a.goal);
   if (a.do === 'build') build(a.plan);
+  if (a.do === 'connect') connectUI();
+  if (a.do === 'apply') apply(a.proposal);
 }
 
 function build(plan) {
