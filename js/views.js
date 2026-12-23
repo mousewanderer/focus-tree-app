@@ -50,10 +50,10 @@ ${exs.length ? `<h3>Mutually exclusive with</h3><ul class="reqs">${exs.map(id =>
 <h3>Tasks</h3><div class="prog"><span>${dn} of ${tot} done</span><span>${Math.round(share * 100)}%</span></div>${bar(share, 1, st)}
 ${taskList(f, off)}
 ${st === 'done' ? '' : '<div class="trow quick-add"><input type="text" id="newTask" placeholder="Add a task" aria-label="Add a task" enterkeyhint="done"><button data-act="taskAdd" aria-label="Add task">+</button></div>'}
-${off ? `<p class="hint">${st === 'closed' ? 'Another path was taken, so this one is closed. Cancel that focus to reopen this one.' : 'Finish the required focuses first.'}</p>` : ''}
+${off ? `<p class="hint">${st === 'closed' ? 'Another path was taken, so this one is closed. To reopen this one, use the undo arrow, or remove the red link in Edit.' : 'Finish the required focuses first.'}</p>` : ''}
 ${dueField(f)}
 ${f.reward ? `<h3>On completion</h3><div class="reward">${esc(f.reward)}</div>` : ''}
-<div class="acts">${st === 'avail' ? '<button class="btn pri" data-act="start">Start focus</button>' : ''}${st === 'active' ? '<button class="btn" data-act="cancel">Cancel focus</button>' : ''}</div>`;
+<div class="acts">${st === 'avail' ? '<button class="btn pri" data-act="start">Start focus</button>' : ''}</div>`;
 }
 
 /** Tree summary for the docked panel on wide screens when nothing is selected. */
@@ -138,7 +138,7 @@ function changeList(d) {
   items(d.removed, plural(d.removed.length, 'focus', 'focuses') + ' removed', 'warn');
   if (d.ticksGained) rows.push(`<p class="chg">${plural(d.ticksGained, 'task')} newly ticked</p>`);
   if (d.ticksLost) rows.push(`<p class="chg warn">${plural(d.ticksLost, 'task')} unticked</p>`);
-  for (const c of d.conflicts) rows.push(`<p class="chg warn">Both "${esc(c.a)}" and "${esc(c.b)}" are started, though they exclude each other. Cancel one in ${esc(c.tree)}.</p>`);
+  for (const c of d.conflicts) rows.push(`<p class="chg warn">Both "${esc(c.a)}" and "${esc(c.b)}" are started, though they exclude each other. If you want both, remove the link between them in Edit, in ${esc(c.tree)}.</p>`);
   return rows.length ? rows.join('') : '<p class="chg">Nothing changes.</p>';
 }
 

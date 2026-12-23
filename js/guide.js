@@ -9,7 +9,7 @@ const STATES = [
   ['active', 'You started it. The bar on its plate shows how many tasks are ticked.'],
   ['done', 'Every task is ticked. The focuses below it can open.'],
   ['locked', 'A focus above it has to be completed first.'],
-  ['closed', 'You started the other path. Cancel that focus to reopen this one.'],
+  ['closed', 'You started the other path. To reopen this one, use the undo arrow, or remove the red link in Edit.'],
 ];
 const line = (cls, dash = '') => `<svg class="g-line" viewBox="0 0 56 12" width="56" height="12" aria-hidden="true"><path d="M2 6H54" class="cable-case"${dash}/><path d="M2 6H54" class="cable ${cls}"${dash}/></svg>`;
 const DASH = ' stroke-dasharray="8 6"';
@@ -30,6 +30,7 @@ export function guideView(native) {
     ['Add and change things', list(['Type in <b>Add a task</b> under a focus\u2019s tasks to add one quickly.', '<b>Edit</b>, at the top, changes everything else: titles, icons, links and tasks. Drag a medal to move it, or a task\u2019s handle to reorder tasks.', '<b>Add focus below</b>, in Edit, makes the next step already linked.', '<b>New tree</b>, in the menu, starts a blank tree or a ready-made one.', 'The arrow at the top undoes the last change, up to 60 steps.'])],
     ['Due dates and repeating tasks', list([`Set a due date inside a focus. ${native ? 'You get a notification that morning; Settings changes the time.' : 'It shows in Open now and as a clock on the medal. Notifications come only from the Android app.'}`, 'One task can have its own due date: in Edit, use the date box under the task. Open now sorts by whichever date comes first.', 'In Edit, a task can be Daily or Weekly. It unticks itself when a new day or week starts.', 'Give a repeating task a goal to build a habit: with a goal of 14, a daily task is finished after you tick it on 14 days. They don\u2019t have to be in a row.', 'When every task in a focus is finished, the focus is completed and its tasks stop repeating.'])],
     ...(native ? [['Home-screen widget', `<p>It shows one open focus and its next task: due dates first, then what you have in progress. Tap the box to tick the task, or anywhere else to open that focus. The arrow steps to the next one.</p><p>Add it from <b>Settings</b>, or press and hold an empty spot on your home screen and choose Widgets.</p>`]] : []),
+    ['Sarge, the helper', `<p>Tap the medal with the cap on the tree. Ask what\u2019s next, how something works, or why a focus is closed.</p><p>Type a plan and Sarge makes the tree: <b>Learn guitar: get one, learn three chords, play a song</b>.</p><p>Sarge follows simple rules and works offline. For new ideas, <b>Ask an AI chat</b> writes a request you can paste into one. You can hide Sarge in Settings.</p>`],
     ['Keep your trees safe', `<p>Your trees are stored only on this device. There is no account.</p>${list([
       native ? 'Once a week, if anything changed, a copy goes to Documents/Focus tree on this phone.' : 'Use <b>Import and export</b> to download a copy now and then. Clearing this site\u2019s data deletes your trees.',
       'Send a copy to another device too, in case this one is lost.'])}`],

@@ -16,6 +16,7 @@ import { $, modal, closeModal, ask, toast } from './dialogs.js';
 import { native, plugin, LS, lsGet, lsSet } from './device.js';
 import { allowReminders, scheduleReminders, listenReminders, scheduleWidget, listenWidget, listenTicks, collectTicks, pinWidget, autoBackup } from './android.js';
 import { transferUI, checkReminder, initTransfer } from './transfer.js';
+import { initHelper, showHelper, helperOpen, closeHelper, dailyTip } from './helper-ui.js';
 
 const wide = matchMedia('(min-width: 900px)');
 const UI_KEY = 'focustree-ui';
@@ -183,28 +184,8 @@ function startFocus(t, f, then) {
     play('start');
     if (closes.length) setTimeout(() => play('closed'), 350);
   };
-  if (closes.length) ask('Commit to this path?', `Starting <b>${esc(f.title)}</b> closes: ${closes.map(esc).join(', ')}.`, 'Start focus', go);
+  if (closes.length) ask('Commit to this path?', `Starting <b>${esc(f.title)}</b> closes: ${closes.map(esc).join(', ')}. Only the undo arrow takes this back.`, 'Start focus', go);
   else go();
-}
-
-// Cancelling keeps the ticked tasks and reopens any closed path. The toast's Undo starts the focus
-// again without the confirm step, as long as nothing since then has closed or locked it.
-function cancelFocus(t, f) {
-  const treeId = t.id, id = f.id, title = f.title;
-  mutate(() => { f.started = false; });
-  play('untick');
-  toast('Focus cancelled: ' + title, f.tasks.some(k => k.done) ? 'Its ticked tasks are kept.' : '', { label: 'Undo', run: () => {
-    const t2 = store.doc.trees.find(x => x.id === treeId), f2 = t2?.focuses.find(x => x.id === id);
-    if (!f2 || f2.started) return;
-    const st = status(f2, byId(t2));
-    if (st !== 'avail') {
-      const taken = t2.focuses.find(o => f2.exclusiveWith.includes(o.id) && o.started);
-      return toast('Can\u2019t undo the cancel', taken ? `${taken.title} has been started since, which closes this path.` : 'Its requirements are no longer met.');
-    }
-    mutate(() => { f2.started = true; });
-    play('start');
-    toast('Focus restarted: ' + title, '');
-  } });
 }
 
 // The one celebratory moment: the completed focus's medal is stamped in brass on the board.
@@ -364,7 +345,6 @@ sheet.addEventListener('click', e => {
   }
   if (!f) return;
   if (a === 'start') return startFocus(t, f);
-  if (a === 'cancel') return cancelFocus(t, f);
   if (a === 'clearDue') return setDue(f, '');
   if (a === 'addChild') return addFocus(f);
   if (a === 'icon') return mutate(() => { f.icon = b.dataset.ic; });
@@ -558,7 +538,7 @@ $('menu').addEventListener('click', e => {
   $('menuBtn').focus(); // where focus returns when a dialog closes
   if (a === 'newtree') newTreeUI();
   if (a === 'search') searchUI();
-  if (a === 'stats') modal(statsView(stats(store.doc), docProgress(store.doc)));
+  if (a === 'stats') statsUI();
   if (a === 'settings') settingsUI();
   if (a === 'guide') guideUI();
   if (a === 'about') aboutUI();
@@ -574,6 +554,8 @@ function settingsUI() {
   modal(`<h2>Settings</h2><p class="hint">These apply to this device only.</p>
 <h3>Text size</h3>${choices('text', 'Text size', CHOICES.text, PREFS.text)}
 <label class="sw"><input type="checkbox" id="sCalm" ${PREFS.calm ? 'checked' : ''}> Turn off animations</label>
+<h3>Helper</h3>
+<label class="sw"><input type="checkbox" id="sHelper" ${PREFS.helper ? 'checked' : ''}> Show Sarge on the tree</label>
 <h3>Sound effects</h3>
 <label class="sw"><input type="checkbox" id="sSfx" ${SND.sfx ? 'checked' : ''}> Play sound effects</label>
 <label class="f"><span>Effects volume</span><input type="range" id="sVol" min="0" max="1" step="0.05" value="${SND.vol}"></label>
@@ -595,6 +577,7 @@ ${native ? `<h3>Home-screen widget</h3><p class="hint" id="sWidgetText" role="st
     if (key === 'remindHour') scheduleReminders();
     group.querySelectorAll('[data-v]').forEach(x => x.setAttribute('aria-checked', x === b));
   });
+  $('sHelper').onchange = e => { setPref('helper', e.target.checked); showHelper(); };
   $('sCalm').onchange = e => setPref('calm', e.target.checked);
   $('sMvol').oninput = e => setMusicVolume(+e.target.value);
   $('sSfx').onchange = e => { SND.sfx = e.target.checked; saveSound(); sndState(); };
@@ -612,6 +595,7 @@ function resetUI() {
   }, true);
 }
 
+const statsUI = () => modal(statsView(stats(store.doc), docProgress(store.doc)));
 const guideUI = () => modal(guideView(native));
 
 function aboutUI() {
@@ -635,6 +619,7 @@ function aboutUI() {
 function closeTop() {
   if ($('modal').classList.contains('on')) closeModal();
   else if (!$('menu').hidden) toggleMenu(false);
+  else if (helperOpen()) closeHelper();
   else if (ui.sel || ui.panel) closeSheet();
   else return false;
   return true;
@@ -678,6 +663,11 @@ async function boot() {
   renderAll();
   if (ui.view === 'tree') showTree();
   checkReminder();
+  initHelper({
+    selected: () => ({ tree: tree(), focus: focus() }), goTo, guide: guideUI, stats: statsUI, transfer: transferUI,
+    addTree(id) { ui.edit = false; showNewTree(id, null); play('start'); },
+  });
+  dailyTip();
   if (store.notice) toast(store.notice.head, store.notice.body, { label: 'OK', run() {} });
   else if (!lsGet(LS.guide)) {
     lsSet(LS.guide, '1');

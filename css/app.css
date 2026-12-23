@@ -421,3 +421,26 @@ body.calm *, body.calm *::before, body.calm *::after { animation: none !importan
 .g-text { display: block; margin-top: 2px; }
 .g-line path { fill: none; }
 .guide kbd { padding: 1px 8px; background: #14160f; box-shadow: inset 0 0 0 1px #6d6850; font: 500 14px/22px var(--head); }
+
+/* ---------- the helper ---------- */
+
+/* Sits on the map, under the sheet. Only the face and the bubble take taps; the map around them still drags. */
+.helper { position: absolute; left: 8px; bottom: 8px; z-index: 5; display: flex; flex-direction: column; align-items: flex-start; pointer-events: none; }
+.helper > * { pointer-events: auto; }
+.face { width: 60px; height: 60px; padding: 2px; background: none; border: 0; border-radius: 50%; filter: drop-shadow(0 3px 4px #000a); }
+.face svg { display: block; }
+/* Moves only when it speaks: an endless blink would keep the screen redrawing and use battery. */
+.face .eyes { transform-origin: 32px 34px; }
+.helper.talk .face .eyes { animation: blink .7s .4s 2; }
+@keyframes blink { 0%, 60%, 100% { transform: scaleY(1); } 80% { transform: scaleY(.1); } }
+.helper.talk .face svg { animation: nod .45s ease-out; }
+@keyframes nod { 30% { transform: translateY(-5px) rotate(-5deg); } 70% { transform: rotate(3deg); } }
+.bubble { display: none; }
+.helper.talk .bubble { display: block; width: min(330px, calc(100vw - 16px)); max-height: 60vh; overflow: auto; margin-bottom: 6px; padding: 12px; background: linear-gradient(#262a21, #1d2019 120px); box-shadow: inset 0 2px 0 var(--brass), inset 0 0 0 1px #6d6850; clip-path: var(--cut8); }
+.bubble p { margin: 4px 0 0; overflow-wrap: anywhere; }
+.bubble .x { float: right; margin: -4px -4px 4px 8px; }
+.bubble .acts { margin-top: 10px; clear: both; }
+.bubble .acts .btn { height: auto; padding: 8px 14px; text-align: left; }
+.bubble .ask { display: flex; gap: 6px; margin-top: 10px; clear: both; }
+.bubble .ask input { flex: 1; min-height: 44px; padding: 8px 10px; font-size: 16px; background: #14160f; border: 1px solid #4e4b3a; border-radius: 2px; }
+.box textarea.plan { font: 16px/1.45 "Barlow Semi Condensed", sans-serif; }

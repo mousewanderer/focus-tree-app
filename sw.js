@@ -2,11 +2,11 @@
 // Network first (so a new version shows up as soon as you're online), cached copy when offline.
 // Bump VERSION when the list of files below changes.
 
-const VERSION = 'focustree-v13';
+const VERSION = 'focustree-v14';
 const SHELL = [
   './', 'index.html', 'manifest.webmanifest', 'css/app.css', 'fonts/fonts.css',
   'fonts/Oswald.woff2', 'fonts/BarlowSemiCondensed-400.woff2', 'fonts/BarlowSemiCondensed-500.woff2', 'fonts/BarlowSemiCondensed-600.woff2',
-  'js/android.js', 'js/app.js', 'js/board.js', 'js/device.js', 'js/dialogs.js', 'js/format.js', 'js/guide.js', 'js/icons.js', 'js/logic.js', 'js/music.js', 'js/prefs.js', 'js/sound.js', 'js/store.js', 'js/sync.js', 'js/transfer.js', 'js/views.js',
+  'js/android.js', 'js/app.js', 'js/board.js', 'js/device.js', 'js/dialogs.js', 'js/format.js', 'js/guide.js', 'js/helper.js', 'js/helper-ui.js', 'js/icons.js', 'js/logic.js', 'js/music.js', 'js/prefs.js', 'js/sound.js', 'js/store.js', 'js/sync.js', 'js/transfer.js', 'js/views.js',
   'data/seed.json', 'data/templates.json', 'img/map.svg', 'icons/icon.svg', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/icon-maskable-512.png',
 ];
 const TIMEOUT_MS = 4000;
