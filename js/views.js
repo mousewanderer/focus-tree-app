@@ -3,7 +3,7 @@
 // app.js delegates events by data-act / data-task / data-f attributes on the markup below.
 
 import { badge, iconSvg, ICON_NAMES } from './icons.js';
-import { byId, status, isDone, progress, openNow, LABEL, completedAt, dueInfo, dueText, dependents, taskProgress, goalCount, taskDue, nextDue } from './logic.js';
+import { byId, status, isDone, progress, openNow, LABEL, completedAt, dueInfo, dueText, dependents, taskProgress, goalCount, taskDue, nextDue, taskDone, todayList, TODAY_MAX } from './logic.js';
 
 const REPEAT_LABEL = { daily: 'Daily', weekly: 'Weekly' };
 import { PALETTE, GOAL_MAX } from './format.js';
@@ -33,9 +33,10 @@ function dueField(f) {
   return `<div class="due-row"><label class="f"><span>Due date</span><input type="date" data-due value="${esc(f.due || '')}"></label>${f.due ? '<button class="btn" data-act="clearDue">Clear</button>' : ''}</div>`;
 }
 
+const SUN = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4.5"/><path d="M12 2v2.5M12 19.5V22M2 12h2.5M19.5 12H22M4.9 4.9l1.8 1.8M17.3 17.3l1.8 1.8M4.9 19.1l1.8-1.8M17.3 6.7l1.8-1.8"/></svg>';
 function taskList(f, off, attrs = '') {
   if (!f.tasks.length) return '<p class="hint">No tasks yet. Use Edit to add some.</p>';
-  return `<ul class="tasks${off ? ' off' : ''}">${f.tasks.map((k, i) => `<li><label class="${k.done ? 'dn' : ''}"><input type="checkbox" data-task="${i}"${attrs} ${k.done ? 'checked' : ''} ${off ? 'disabled' : ''}><span>${esc(k.text)}</span>${taskDueChip(k)}${k.repeat ? `<small class="rep">${REPEAT_LABEL[k.repeat]}${k.goal ? ` ${Math.min(goalCount(k), k.goal)}/${k.goal}` : ''}</small>` : ''}</label></li>`).join('')}</ul>`;
+  return `<ul class="tasks${off ? ' off' : ''}">${f.tasks.map((k, i) => `<li><label class="${k.done ? 'dn' : ''}"><input type="checkbox" data-task="${i}"${attrs} ${k.done ? 'checked' : ''} ${off ? 'disabled' : ''}><span>${esc(k.text)}</span>${taskDueChip(k)}${k.repeat ? `<small class="rep">${REPEAT_LABEL[k.repeat]}${k.goal ? ` ${Math.min(goalCount(k), k.goal)}/${k.goal}` : ''}</small>` : ''}</label>${off || k.done || taskDone(k) ? '' : `<button class="sun" data-act="today" data-i="${i}"${attrs} aria-pressed="${!!k.today}" aria-label="On today\u2019s list: ${esc(k.text)}" title="${k.today ? 'Take off today\u2019s list' : 'Put on today\u2019s list'}">${SUN}</button>`}</li>`).join('')}</ul>`;
 }
 
 /** Detail of one focus: what the sheet shows when a focus is tapped. */
@@ -84,6 +85,31 @@ export function openList(doc) {
     html += card(x);
   }
   return html;
+}
+
+/** The Today view: the picked tasks, then the ones ticked today. */
+export function todayView(doc) {
+  const { open, done } = todayList(doc);
+  const row = x => {
+    const ref = ` data-tree="${esc(x.tree.id)}" data-focus="${esc(x.focus.id)}"`, k = x.task;
+    const since = k.done || !x.days ? '' : x.days === 1 ? 'since yesterday' : `for ${x.days} days`;
+    return `<article class="card ${x.st} pick"><ul class="tasks"><li><label class="${k.done ? 'dn' : ''}"><input type="checkbox" data-task="${x.index}"${ref} ${k.done ? 'checked' : ''}><span>${esc(k.text)}</span>${taskDueChip(k)}</label>${k.done ? '' : `<button class="sun" data-act="today" data-i="${x.index}"${ref} aria-pressed="true" aria-label="Take off today\u2019s list: ${esc(k.text)}" title="Take off today\u2019s list">${SUN}</button>`}</li></ul>
+<button class="link crumb" data-act="open"${ref}>${esc(x.focus.title)}, ${esc(x.tree.name)}${since ? `, on the list ${since}` : ''}</button></article>`;
+  };
+  const head = `<h2 class="big">Today</h2><p class="hint">${esc(new Date().toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long' }))}</p>`;
+  const more = open.length < TODAY_MAX ? `<div class="acts"><button class="btn${open.length ? '' : ' pri'}" data-act="pickToday">${open.length || done.length ? 'Pick more tasks' : 'Pick tasks'}</button></div>` : `<p class="hint">That\u2019s ${TODAY_MAX}, a full day. Finish one before adding another.</p>`;
+  const body = open.length ? open.map(row).join('') : done.length ? '<p>Everything on today\u2019s list is done. Well done.</p>'
+    : `<p>What matters today? Pick up to ${TODAY_MAX} tasks from any tree. They stay here until you tick them or take them off.</p>`;
+  return head + body + more + (done.length ? `<h3 class="group">Done today</h3>${done.map(row).join('')}` : '');
+}
+
+/** The dialog to pick from: every open focus with its unfinished tasks, due dates and work in progress first. */
+export function todayPicker(doc) {
+  const rank = x => (nextDue(x.focus) ? 0 : x.st === 'active' ? 1 : 2);
+  const items = openNow(doc).filter(x => x.focus.tasks.some(k => !k.done && !taskDone(k))).sort((a, b) => rank(a) - rank(b) || (nextDue(a.focus) || '').localeCompare(nextDue(b.focus) || ''));
+  return `<h2>Pick for today</h2><p class="hint" id="pickMsg" role="status"></p>
+${items.length ? items.map(({ tree, focus: f }) => `<h3 class="pick-h">${esc(f.title)} <span class="crumb">${esc(tree.name)}</span>${dueChip(f)}</h3><div class="checks">${f.tasks.map((k, i) => (k.done || taskDone(k) ? '' : `<label><input type="checkbox" data-pick="${i}" data-tree="${esc(tree.id)}" data-focus="${esc(f.id)}" ${k.today ? 'checked' : ''}><span>${esc(k.text)}</span>${taskDueChip(k)}</label>`)).join('')}</div>`).join('') : '<p>No open tasks right now.</p>'}
+<div class="acts stick"><button class="btn pri" data-m="close">Done</button></div>`;
 }
 
 /* ---------- edit forms ---------- */

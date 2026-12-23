@@ -219,6 +219,7 @@ export function normalize(input, { breakLoops = false } = {}) {
           else if (kd) fixes.push(`${where}, the task "${out.text}" in "${title}" had a due date that can't be used ("${kd}"${out.repeat ? ', on a repeating task' : ''}); it was dropped.`);
           const history = Array.isArray(k.history) ? k.history.filter(isTime).sort((a, b) => Date.parse(a) - Date.parse(b)).slice(-HISTORY) : [];
           if (history.length) out.history = history;
+          if (isDay(k.today)) out.today = k.today; // the day it was put on the Today list
           return out;
         })
         .filter(k => k.text.trim());

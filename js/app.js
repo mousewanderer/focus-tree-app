@@ -3,9 +3,9 @@
 
 import { store, load, mutate, adjust, replaceDoc, undo, subscribe } from './store.js';
 import { renderBoard, panZoom, boardSize } from './board.js';
-import { byId, status, isDone, progress, docProgress, openNow, wouldClose, unlockedBy, stats, resetRepeats, search, dependents, goalCount, tidyLayout, progressCount, clearProgress } from './logic.js';
+import { byId, status, isDone, progress, docProgress, openNow, wouldClose, unlockedBy, stats, resetRepeats, search, dependents, goalCount, tidyLayout, progressCount, clearProgress, todayList, setToday, tidyToday, TODAY_MAX } from './logic.js';
 import { normalize, newFocus, PALETTE, GOAL_MAX } from './format.js';
-import { detail, overview, openList, editTree, editFocus, statsView, templatePicker, searchResults, esc } from './views.js';
+import { detail, overview, openList, todayView, todayPicker, editTree, editFocus, statsView, templatePicker, searchResults, esc } from './views.js';
 import { isUntouchedExample } from './sync.js';
 import { SND, play, saveSound, setVolume, setMusicVolume } from './sound.js';
 import { STATIONS, setStation, initMusic } from './music.js';
@@ -23,7 +23,7 @@ const UI_KEY = 'focustree-ui';
 
 // sel: selected focus id in the current tree. panel: 'tree' when the tree settings are open (edit mode).
 const ui = { tab: null, view: 'tree', sel: null, panel: null, edit: false };
-try { const s = JSON.parse(localStorage.getItem(UI_KEY) || '{}'); ui.tab = s.tab ?? null; ui.view = s.view === 'list' ? 'list' : 'tree'; } catch { /* defaults */ }
+try { const s = JSON.parse(localStorage.getItem(UI_KEY) || '{}'); ui.tab = s.tab ?? null; ui.view = ['list', 'today'].includes(s.view) ? s.view : 'tree'; } catch { /* defaults */ }
 const saveUi = () => { try { localStorage.setItem(UI_KEY, JSON.stringify({ tab: ui.tab, view: ui.view })); } catch { /* ignore */ } };
 
 const views = new Map(); // tree id -> pan/zoom, kept while the app is open
@@ -61,8 +61,11 @@ function renderMain() {
   $('editBar').hidden = !(ui.edit && isTree);
   document.querySelectorAll('#bottomNav [data-view]').forEach(b => b.setAttribute('aria-current', b.dataset.view === ui.view ? 'page' : 'false'));
   $('openCount').textContent = openNow(store.doc).length;
+  const picked = todayList(store.doc).open.length;
+  $('todayCount').textContent = picked; $('todayCount').hidden = !picked;
+  $('listView').setAttribute('aria-label', ui.view === 'today' ? 'Today' : 'Open now');
   if (isTree) renderBoard($('board'), tree(), { sel: ui.sel, edit: ui.edit });
-  else $('list').innerHTML = openList(store.doc);
+  else $('list').innerHTML = ui.view === 'today' ? todayView(store.doc) : openList(store.doc);
 }
 
 function sheetHtml() {
@@ -148,7 +151,7 @@ function switchView(v) {
   if (v === ui.view) return;
   rememberView();
   ui.view = v; ui.sel = null; ui.panel = null;
-  if (v === 'list') ui.edit = false;
+  if (v !== 'tree') { ui.edit = false; $('listView').scrollTop = 0; }
   saveUi();
   renderAll();
   if (v === 'tree') showTree();
@@ -220,6 +223,32 @@ function toggleTask(t, f, i) {
   if (st === 'avail') { startFocus(t, f, () => { flip(); setTimeout(after, 0); }); renderAll(); return; }
   mutate(flip);
   after();
+}
+
+/* ---------- the Today list ---------- */
+
+const FULL = `Today holds ${TODAY_MAX} tasks`;
+/** Puts a task on today's list or takes it off. False when the list is full. */
+function toggleToday(f, i, on = !f.tasks[i].today) {
+  if (on && todayList(store.doc).open.length >= TODAY_MAX) return false;
+  mutate(() => setToday(f.tasks[i], on));
+  play(on ? 'tick' : 'untick');
+  return true;
+}
+const sunTap = (f, i) => { if (f?.tasks[i] && !toggleToday(f, i)) toast(FULL, 'Finish one or take one off first.'); };
+
+function pickTodayUI() {
+  modal(todayPicker(store.doc));
+  const count = full => { $('pickMsg').textContent = `${todayList(store.doc).open.length} of ${TODAY_MAX} picked.${full ? ' Take one off to add another.' : ''}`; };
+  count();
+  $('mbox').onchange = e => {
+    const el = e.target;
+    if (el.dataset.pick === undefined) return;
+    const { f } = listTarget(el), i = +el.dataset.pick;
+    const ok = f?.tasks[i] && toggleToday(f, i, el.checked);
+    if (!ok) el.checked = false;
+    count(!ok);
+  };
 }
 
 /* ---------- edit actions ---------- */
@@ -313,8 +342,10 @@ function listTarget(el) {
   return t ? { t, f: byId(t).get(el.dataset.focus) } : {};
 }
 $('list').addEventListener('click', e => {
-  const b = e.target.closest('[data-act="open"]');
+  const b = e.target.closest('[data-act]');
   if (!b) return;
+  if (b.dataset.act === 'pickToday') return pickTodayUI();
+  if (b.dataset.act === 'today') return sunTap(listTarget(b).f, +b.dataset.i);
   ui.tab = b.dataset.tree; saveUi();
   select(b.dataset.focus);
 });
@@ -334,6 +365,7 @@ sheet.addEventListener('click', e => {
   const t = tree(), f = focus(), a = b.dataset.act;
   if (a === 'close') return closeSheet();
   if (a === 'pick') return select(b.dataset.id);
+  if (a === 'today') return sunTap(f, +b.dataset.i);
   if (a === 'addFocus') return addFocus(null);
   if (a === 'tidy') return tidyTree(t);
   if (a === 'clear') return clearUI();
@@ -519,7 +551,7 @@ function searchUI() {
 
 // Daily and weekly tasks untick themselves when a new day or week starts. Checked on start, when
 // the app comes back, and every few minutes while it is open (for midnight).
-const tidyRepeats = () => { if (store.doc) adjust(d => resetRepeats(d)); };
+const tidyRepeats = () => { if (store.doc) adjust(d => tidyToday(d) + resetRepeats(d)); };
 setInterval(tidyRepeats, 5 * 60e3);
 
 // Ticks made on the home-screen widget have just been added. The undo arrow reverses them together.
@@ -684,6 +716,7 @@ async function boot() {
   checkReminder();
   initHelper({
     selected: () => ({ tree: tree(), focus: focus() }), goTo, guide: guideUI, stats: statsUI, transfer: transferUI,
+    today() { switchView('today'); if (!todayList(store.doc).open.length) pickTodayUI(); },
     showTree() { closeSheet(); if (ui.view !== 'tree') switchView('tree'); },
     addTree(id) { ui.edit = false; showNewTree(id, null); play('start'); },
   });

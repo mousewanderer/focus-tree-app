@@ -49,7 +49,7 @@ export function treeText(tree) {
   const line = (f, tasks) => {
     const st = status(f, m);
     return `${f.id} | ${one(f.title)} | ${LABEL[st]}${f.due ? ' | due ' + f.due : ''}${f.requires.length ? ` | requires${f.requireAny ? ' any of' : ''} ${f.requires.join(', ')}` : ''}${f.exclusiveWith.length ? ' | exclusive with ' + f.exclusiveWith.join(', ') : ''}`
-      + (tasks && st !== 'done' ? f.tasks.map(k => `\n  [${taskDone(k) ? 'x' : ' '}] ${clip(one(k.text), 160)}${k.repeat ? ` (${k.repeat}${k.goal ? ', goal ' + k.goal : ''})` : ''}${k.due ? ` (due ${k.due})` : ''}`).join('') : '');
+      + (tasks && st !== 'done' ? f.tasks.map(k => `\n  [${taskDone(k) ? 'x' : ' '}] ${clip(one(k.text), 160)}${k.repeat ? ` (${k.repeat}${k.goal ? ', goal ' + k.goal : ''})` : ''}${k.due ? ` (due ${k.due})` : ''}${k.today ? ' (on today\u2019s list)' : ''}`).join('') : '');
   };
   const full = tree.focuses.map(f => line(f, true)).join('\n');
   return full.length <= TREE_CHARS ? full : clip(tree.focuses.map(f => line(f, ['avail', 'active'].includes(status(f, m)))).join('\n'), TREE_CHARS);

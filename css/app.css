@@ -449,3 +449,19 @@ body.calm *, body.calm *::before, body.calm *::after { animation: none !importan
 .bubble.busy p { opacity: .7; }
 .rv { width: 100%; min-height: 44px; padding: 8px 12px; display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; text-align: left; font: inherit; color: inherit; background: #14160f; border: 0; box-shadow: var(--lit), inset 0 0 0 1px #4e4b3a; clip-path: var(--cut4); }
 .rv:focus-visible { outline-offset: -4px; }
+
+/* ---------- the Today list ---------- */
+
+.tasks li { display: flex; align-items: center; }
+.tasks li label { flex: 1; min-width: 0; }
+.sun { flex: none; width: 44px; min-height: 44px; display: grid; place-items: center; background: none; border: 0; color: #6f6b58; }
+.sun svg { width: 20px; height: 20px; }
+.sun[aria-pressed=true] { color: var(--gold); }
+.sun[aria-pressed=true] circle { fill: currentColor; }
+.sun:focus-visible { outline-offset: -4px; }
+.pick .link.crumb { min-height: 32px; margin: 0 0 4px 6px; text-align: left; }
+.pick-h .crumb { font-weight: 400; }
+.acts.stick { position: sticky; bottom: 0; padding: 10px 0; background: #1d2019; }
+.checks label > span { overflow-wrap: anywhere; }
+.checks .chip.due { flex: none; margin-left: auto; font-size: 12px; }
+@media (max-width: 420px) { .bottom button { gap: 6px; font-size: 15px; } }

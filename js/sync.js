@@ -33,6 +33,7 @@ function tick(k, done, at, history) {
   if (k.due) t.due = k.due;
   const h = joinHistory(history || [], k.history || []).filter(x => x !== t.doneAt);
   if (h.length) t.history = h;
+  if (k.today) t.today = k.today; // the Today list comes from the newer side
   return t;
 }
 
@@ -190,7 +191,7 @@ Rules for the file:
 - "exclusiveWith" lists ids that get closed when this focus is started. Put the link on both focuses.
 - "col" and "row" place the focus on a grid. Row 0 is the top, and a focus sits at least one row below everything it requires. Two focuses can't share a spot. Keep each tree at most 7 columns wide so it fits a phone screen; if a tree would grow past about 30 focuses, put the new part in a new tree instead.
 - "due" is optional, on a focus or on a task without "repeat": a date written as YYYY-MM-DD. Keep existing due dates unless I ask you to change them.
-- A task may have "repeat": "daily" or "weekly" (it unticks itself each day or week) a "goal" (a whole number from 2 to 365: the days or weeks to tick it before it counts as finished; only with "repeat") and a "history" of earlier tick times. Keep all three as they are unless I ask for a habit, and never write "history" yourself.
+- A task may have "repeat": "daily" or "weekly" (it unticks itself each day or week) a "goal" (a whole number from 2 to 365: the days or weeks to tick it before it counts as finished; only with "repeat") and a "history" of earlier tick times. Keep all three as they are unless I ask for a habit, and never write "history" yourself. Keep a task's "today" as it is too.
 - "icon" must be one of: ${ICON_NAMES.join(', ')}.
 - "description" and "reward" are short plain-text lines. "reward" says what finishing the focus brings.
 - To add a whole new tree, add an object to "trees" with a new "id", a "name" and its "focuses".

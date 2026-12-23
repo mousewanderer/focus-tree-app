@@ -3,9 +3,9 @@
 // first and these rules are the fallback. Pure functions: Node tests import this module.
 //
 // A reply is { text, actions }, where an action is { label, do, ... } and `do` is one of:
-//   open (tree, focus) | edit (tree, focus) | write (goal) | ai (goal) | build (plan) | guide | stats | transfer | review
+//   open (tree, focus) | edit (tree, focus) | write (goal) | ai (goal) | build (plan) | guide | stats | transfer | review | today
 
-import { byId, status, openNow, dueInfo, dueText, nextDue, taskDone, taskProgress, stats, search, wouldClose, widgetData, review } from './logic.js';
+import { byId, status, openNow, dueInfo, dueText, nextDue, taskDone, taskProgress, stats, search, wouldClose, widgetData, review, todayList, TODAY_MAX } from './logic.js';
 import { normalize } from './format.js';
 
 const open = (tree, f, label = 'Open it') => ({ label, do: 'open', tree: tree.id, focus: f.id });
@@ -37,11 +37,13 @@ export function suggestions(doc, now = new Date()) {
   }
   const empty = all.find(x => !x.focus.tasks.length);
   if (empty) out.push({ id: 'empty', text: `${q(empty.focus.title)} has no tasks, so it can\u2019t be completed yet.`, actions: [{ ...open(empty.tree, empty.focus, 'Add a task') }] });
+  const { open: picks } = todayList(doc, now), today = { label: 'Today\u2019s list', do: 'today' };
+  if (picks.length) out.push({ id: 'today', text: `On today\u2019s list: ${picks[0].task.text}.${picks.length > 1 ? ` ${picks.length - 1} more after that.` : ''}`, actions: [open(picks[0].tree, picks[0].focus), today] });
   const n = next(doc);
   if (n) {
     const task = firstTask(n.focus);
     const idle = !all.some(x => x.st === 'active');
-    out.push({ id: 'next', text: `${idle ? 'Nothing is in progress. You could start with' : 'Next up:'} ${q(n.focus.title)}.${task ? ` First task: ${task}` : ''}`, actions: [open(n.tree, n.focus)] });
+    out.push({ id: 'next', text: `${idle ? 'Nothing is in progress. You could start with' : 'Next up:'} ${q(n.focus.title)}.${task ? ` First task: ${task}` : ''}`, actions: [open(n.tree, n.focus), ...(picks.length ? [] : [{ ...today, label: 'Plan today' }])] });
   } else out.push({ id: 'clear', text: 'Nothing is open right now. Shall we plan something new?', actions: [{ label: 'Plan something', do: 'write', goal: '' }] });
   return out;
 }
@@ -101,6 +103,7 @@ export const planRequest = goal => `Make one new tree for this goal: ${goal}. Us
 
 const GUIDE = { label: 'Open the guide', do: 'guide' };
 const TOPICS = [
+  [/\btoday'?s? (list|screen|view|tab)\b/, 'Today holds up to five tasks you pick from any tree. Tap the sun next to a task, or open Today and tap Pick tasks. Ticked ones clear the next day.'],
   [/\b(clear|reset|untick|uncheck|start over|fresh start)\b/, 'Clear progress, in the menu, unticks every task and un-starts every focus in this tree or in all of them. The focuses stay.'],
   [/\b(cancel|stop|quit|abandon)\b/, 'A started focus stays started. The undo arrow at the top takes back a mistake. Clear progress, in the menu, resets a whole tree.'],
   [/\b(undo|mistake|reverse|oops)\b/, 'The arrow at the top undoes your last change, up to 60 steps. It starts empty each time the app opens.'],
@@ -133,6 +136,10 @@ export function answer(text, doc, sel = {}, now = new Date()) {
   if (/\bwhy\b/.test(t) && sel.focus) return explain(sel.tree, sel.focus);
   const plan = parsePlan(raw.replace(STRIP, ''));
   if (!asks && plan && (PLAN.test(t) || /\n/.test(raw) || plan.steps.length > 1)) return { text: `A tree called ${q(plan.title)} with ${plan.steps.length} ${plan.steps.length === 1 ? 'step' : 'steps'}, each opening the next. Shall I add it?`, actions: [{ label: 'Add the tree', do: 'build', plan }] };
+  if (/^(plan|show|open|what'?s (on )?)?\s*(for )?(my )?(day|today)('?s)?( list)?\s*\??$/.test(t)) {
+    const { open: picks } = todayList(doc, now);
+    return { text: picks.length ? `On today\u2019s list: ${picks.map(x => x.task.text).join('; ')}.` : `Nothing is picked for today yet. Choose up to ${TODAY_MAX} tasks from any tree.`, actions: [{ label: picks.length ? 'Open the list' : 'Pick tasks', do: 'today' }] };
+  }
   if (/\b(weekly|week'?s?) review\b|\breview\b.*\bweek\b|^review$|\bhow was my week\b/.test(t)) return reviewTip(doc, now) || { text: 'There\u2019s nothing to review yet. Tick a task or two first.', actions: [] };
   if (/\b(progress|streak|stats|how am i doing|how many)\b/.test(t)) {
     const s = stats(doc, now);
@@ -144,7 +151,7 @@ export function answer(text, doc, sel = {}, now = new Date()) {
   }
   const topic = TOPICS.find(([re]) => re.test(t));
   if (asks && topic) return { text: topic[1], actions: [topic[2] || GUIDE] };
-  if (NEXT.test(t)) { const s = suggestions(doc, now); return s.find(x => x.id === 'next' || x.id === 'clear'); }
+  if (NEXT.test(t)) { const s = suggestions(doc, now); return s.find(x => ['today', 'next', 'clear'].includes(x.id)); }
   const hits = search(doc, raw.replace(/^(find|open|show|search|where is|go to)\s+(me\s+|for\s+)?/i, '').replace(/\?$/, ''), 3);
   if (hits.length) return { text: hits.length === 1 ? 'I found this:' : 'I found these:', actions: hits.map(h => open(h.tree, h.focus, h.focus.title)) };
   if (topic) return { text: topic[1], actions: [topic[2] || GUIDE] };

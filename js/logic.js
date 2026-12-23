@@ -139,6 +139,51 @@ export function stats(doc, now = new Date()) {
   return { weeks, week: weeks[7], ticks: ticks.length, undated, streak, longest, completed: done.length, recent: done.slice(0, 5) };
 }
 
+/* ---------- the Today list ---------- */
+
+/** At most this many unfinished tasks: a list of everything is no choice at all. */
+export const TODAY_MAX = 5;
+
+/**
+ * The Today list, from tasks with `today` (the day they were picked): open ones to do, soonest due
+ * first, and done ones ticked today. Each is { tree, focus, st, task, index, days }, days since it was
+ * picked. A pick whose focus is locked or closed is left out until it opens again.
+ */
+export function todayList(doc, now = new Date()) {
+  const out = { open: [], done: [] };
+  for (const tree of doc.trees) {
+    const m = byId(tree);
+    for (const focus of tree.focuses) focus.tasks.forEach((task, index) => {
+      if (!task.today) return;
+      const st = status(focus, m), x = { tree, focus, st, task, index, days: Math.max(0, dayNum(dayKey(now)) - dayNum(task.today)) };
+      if (task.done) out.done.push(x); else if (st === 'avail' || st === 'active') out.open.push(x);
+    });
+  }
+  const due = x => x.task.due || x.focus.due || '9999';
+  out.open.sort((a, b) => due(a).localeCompare(due(b)));
+  return out;
+}
+
+/** Puts a task on the Today list or takes it off. */
+export function setToday(task, on, now = new Date()) { if (on) task.today = dayKey(now); else delete task.today; }
+
+/**
+ * Takes tasks ticked before today off the list. Unfinished ones stay until they're ticked or removed.
+ * Run it before resetRepeats, which unticks yesterday's daily tasks. Changes doc; returns how many.
+ */
+export function tidyToday(doc, now = new Date()) {
+  const today = dayKey(now);
+  let n = 0;
+  for (const t of doc.trees) for (const f of t.focuses) for (const k of f.tasks) {
+    if (!k.today) continue;
+    const ticks = [k.done ? k.doneAt : null, ...(k.history || [])].filter(Boolean).map(at => dayKey(new Date(at)));
+    // Done without a time counts as old. A tick from before it was picked says nothing about this pick.
+    if (!(k.done && !k.doneAt) && !(ticks.some(d => d >= k.today && d < today) && !ticks.includes(today))) continue;
+    delete k.today; n++;
+  }
+  return n;
+}
+
 /* ---------- weekly review ---------- */
 
 const STUCK_DAYS = 14;
@@ -236,20 +281,25 @@ export function resetRepeats(doc, now = new Date(), keep = 400) {
  * It can also tick tasks (applyTicks), so each task says what a tick would do: `gain` in percent and,
  * with a goal, how many days or weeks are `left`. `ask`: starting the focus closes another path, so
  * that has to happen in the app.
+ * Focuses with tasks on the Today list come before all of these. Such an item has `today`, and its
+ * picked tasks have `pick`: the widget offers only those, then moves on to the next focus.
  */
 export function widgetData(doc, limit = 8) {
   const rank = x => (nextDue(x.focus) ? 0 : x.st === 'active' ? 1 : 2);
-  const items = openNow(doc).sort((a, b) => rank(a) - rank(b) || (nextDue(a.focus) || '').localeCompare(nextDue(b.focus) || ''));
+  const picks = new Map(); // focus => its picked tasks, in the list's order
+  for (const x of todayList(doc).open) picks.set(x.focus, [...(picks.get(x.focus) || []), x.task]);
+  const place = x => { const i = [...picks.keys()].indexOf(x.focus); return i < 0 ? picks.size : i; };
+  const items = openNow(doc).sort((a, b) => place(a) - place(b) || rank(a) - rank(b) || (nextDue(a.focus) || '').localeCompare(nextDue(b.focus) || ''));
   const again = (k, at = k.doneAt || Date.now()) => {
     const d = new Date(periodStart(k.repeat, new Date(at)));
     d.setDate(d.getDate() + (k.repeat === 'weekly' ? 7 : 1));
     return d.getTime();
   };
   return { items: items.slice(0, limit).map(({ tree, focus: f, st }) => ({
-    tree: tree.id, treeName: tree.name, color: tree.color, focus: f.id, title: f.title, icon: f.icon,
+    tree: tree.id, treeName: (picks.has(f) ? 'Today \u00b7 ' : '') + tree.name, today: picks.has(f), color: tree.color, focus: f.id, title: f.title, icon: f.icon,
     due: nextDue(f) || '', percent: taskProgress(f).share * 100, ask: st === 'avail' && wouldClose(f, byId(tree)).length > 0,
     tasks: f.tasks.filter(k => !k.done || (k.repeat && !(k.goal && taskDone(k)))).slice(0, 50).map(k => ({
-      text: k.text, done: k.done, repeat: k.repeat || '', from: k.done && k.repeat ? again(k) : 0,
+      text: k.text, pick: !!picks.get(f)?.includes(k), done: k.done, repeat: k.repeat || '', from: k.done && k.repeat ? again(k) : 0,
       goal: !!k.goal, left: k.goal ? k.goal - goalCount(k) : 0, gain: 100 / f.tasks.length / (k.goal || 1),
       // Days or weeks already counted, so a widget tick the app has applied isn't counted again.
       known: k.goal ? [...new Set((k.history || []).slice(-60).map(h => again(k, h)))] : [],

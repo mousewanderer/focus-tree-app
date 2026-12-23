@@ -165,6 +165,7 @@ function act(a) {
   if (a.do === 'guide') page.guide();
   if (a.do === 'stats') page.stats();
   if (a.do === 'review') reviewUI();
+  if (a.do === 'today') page.today();
   if (a.do === 'transfer') page.transfer();
   if (a.do === 'write') writePlan(a.goal);
   if (a.do === 'ai') askAi(a.goal);
