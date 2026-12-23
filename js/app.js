@@ -3,7 +3,7 @@
 
 import { store, load, mutate, adjust, replaceDoc, undo, subscribe } from './store.js';
 import { renderBoard, panZoom, boardSize } from './board.js';
-import { byId, status, isDone, progress, docProgress, openNow, wouldClose, unlockedBy, stats, resetRepeats, search, dependents, goalCount, tidyLayout } from './logic.js';
+import { byId, status, isDone, progress, docProgress, openNow, wouldClose, unlockedBy, stats, resetRepeats, search, dependents, goalCount, tidyLayout, progressCount, clearProgress } from './logic.js';
 import { normalize, newFocus, PALETTE, GOAL_MAX } from './format.js';
 import { detail, overview, openList, editTree, editFocus, statsView, templatePicker, searchResults, esc } from './views.js';
 import { isUntouchedExample } from './sync.js';
@@ -336,6 +336,7 @@ sheet.addEventListener('click', e => {
   if (a === 'pick') return select(b.dataset.id);
   if (a === 'addFocus') return addFocus(null);
   if (a === 'tidy') return tidyTree(t);
+  if (a === 'clear') return clearUI();
   if (a === 'color') return mutate(() => { t.color = b.dataset.c; });
   if (a === 'delTree') {
     return ask('Delete this tree?', `<b>${esc(t.name)}</b> and its ${t.focuses.length} focuses will be removed. Undo can bring it back.`, 'Delete tree', () => {
@@ -539,6 +540,7 @@ $('menu').addEventListener('click', e => {
   if (a === 'newtree') newTreeUI();
   if (a === 'search') searchUI();
   if (a === 'stats') statsUI();
+  if (a === 'clear') clearUI();
   if (a === 'settings') settingsUI();
   if (a === 'guide') guideUI();
   if (a === 'about') aboutUI();
@@ -587,6 +589,20 @@ ${native ? `<h3>Home-screen widget</h3><p class="hint" id="sWidgetText" role="st
   $('sTest').onclick = () => play('complete', true);
   if ($('sWidget')) $('sWidget').onclick = async () => { if (!await pinWidget()) $('sWidgetText').textContent = 'Your home screen can\u2019t add it from here. Press and hold an empty spot on it, choose Widgets, then Focus tree.'; };
   $('sReset').onclick = resetUI;
+}
+
+// Unticks and un-starts everything in one tree or all of them. The focuses themselves stay.
+function clearUI() {
+  const t = tree(), all = store.doc.trees, say = c => `${c.started} started, ${c.ticked} ticked`;
+  const one = progressCount([t]), every = progressCount(all), any = c => c.started || c.ticked;
+  if (!any(every)) return toast('Nothing to clear', 'No focus is started and no task is ticked.');
+  modal(`<h2>Clear progress</h2><p>Every task is unticked and every focus goes back to not started, so closed paths open again. Your focuses, tasks, links and due dates stay.</p>
+<p class="hint">Completion dates, streaks and goal counts are cleared too. The undo arrow brings everything back until you close the app.</p>
+<div class="acts">${any(one) ? `<button class="btn warn" id="clrOne">${esc(t.name)} (${say(one)})</button>` : ''}${all.length > 1 || !any(one) ? `<button class="btn warn" id="clrAll">All trees (${say(every)})</button>` : ''}<button class="btn" data-m="close">Cancel</button></div>`);
+  $('mbox').querySelector('.acts [data-m=close]').focus();
+  const go = pick => { closeModal(); mutate(d => clearProgress(pick(d))); toast('Progress cleared', 'The undo arrow brings it back.'); };
+  if ($('clrOne')) $('clrOne').onclick = () => go(d => d.trees.filter(x => x.id === t.id));
+  if ($('clrAll')) $('clrAll').onclick = () => go(d => d.trees);
 }
 
 function resetUI() {

@@ -241,6 +241,19 @@ export function applyTicks(doc, ticks) {
   return out;
 }
 
+/** What clearing progress would undo in these trees: focuses started and tasks ticked (now or earlier). */
+export const progressCount = trees => ({
+  started: trees.reduce((n, t) => n + t.focuses.filter(f => f.started).length, 0),
+  ticked: trees.reduce((n, t) => n + t.focuses.reduce((m, f) => m + f.tasks.filter(k => k.done || k.history?.length).length, 0), 0),
+});
+/** Back to a fresh start: nothing started, nothing ticked. Focuses, tasks, links and due dates stay. */
+export function clearProgress(trees) {
+  for (const t of trees) for (const f of t.focuses) {
+    f.started = false;
+    for (const k of f.tasks) { k.done = false; delete k.doneAt; delete k.history; }
+  }
+}
+
 /* ---------- layout ---------- */
 
 /**

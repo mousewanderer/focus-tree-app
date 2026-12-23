@@ -94,6 +94,7 @@ export function editTree(tree, canDelete) {
 <div class="f"><span>Medal colour</span><div class="swatches">${PALETTE.map(c => `<button data-act="color" data-c="${c}" aria-label="Colour ${c}" aria-pressed="${tree.color === c}" style="background:${c}"></button>`).join('')}</div></div>
 <div class="acts"><button class="btn pri" data-act="addFocus">Add a focus</button>${canDelete ? '<button class="btn warn" data-act="delTree">Delete tree</button>' : ''}</div>
 ${tree.focuses.length > 1 ? '<div class="acts"><button class="btn" data-act="tidy">Tidy layout</button></div><p class="hint">Tidy layout lines focuses up under what they require. It changes positions only.</p>' : ''}
+<div class="acts"><button class="btn warn" data-act="clear">Clear progress</button></div>
 <p class="hint">Tap a focus to edit it, or drag it to a new spot on the grid.</p>`;
 }
 

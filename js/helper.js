@@ -87,7 +87,8 @@ export const planRequest = goal => `Make one new tree for this goal: ${goal}. Us
 
 const GUIDE = { label: 'Open the guide', do: 'guide' };
 const TOPICS = [
-  [/\b(cancel|stop|quit|abandon)\b/, 'A started focus stays started. If you started it by mistake, the undo arrow at the top takes it back.'],
+  [/\b(clear|reset|untick|uncheck|start over|fresh start)\b/, 'Clear progress, in the menu, unticks every task and un-starts every focus in this tree or in all of them. The focuses stay.'],
+  [/\b(cancel|stop|quit|abandon)\b/, 'A started focus stays started. The undo arrow at the top takes back a mistake. Clear progress, in the menu, resets a whole tree.'],
   [/\b(undo|mistake|reverse|oops)\b/, 'The arrow at the top undoes your last change, up to 60 steps. It starts empty each time the app opens.'],
   [/\b(goal|habit)\b/, 'In Edit, make a task Daily or Weekly, then type a number in its Goal box. With a goal of 14, a daily task is finished after 14 different days.'],
   [/\b(repeat|daily|weekly|every day|every week)\b/, 'In Edit, a task can be Daily or Weekly. It unticks itself when a new day or week starts.'],
