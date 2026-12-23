@@ -241,7 +241,9 @@ main { position: relative; flex: 1; overflow: hidden; }
 /* An existing task: its text gets the full width, the controls sit under it. */
 .trow.task { flex-wrap: wrap; margin-bottom: 12px; }
 .trow.task input { flex: 1 0 100%; }
-.trow.task select { margin-right: auto; width: 110px; }
+.trow.task select { width: 100px; }
+.trow.task input.goal { flex: 0 0 76px; width: 76px; }
+.trow.task button[data-act=taskUp] { margin-left: auto; }
 .trow button, .mini { min-width: 44px; min-height: 44px; background: #2a2e24; border: 1px solid #4e4b3a; border-radius: 2px; }
 .icons { display: grid; grid-template-columns: repeat(auto-fill, minmax(44px, 1fr)); gap: 4px; }
 .icons button { height: 44px; background: #14160f; border: 1px solid #3e3c2f; border-radius: 2px; display: grid; place-items: center; }

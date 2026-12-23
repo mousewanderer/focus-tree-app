@@ -3,8 +3,8 @@
 
 import { store, load, mutate, adjust, replaceDoc, undo, subscribe } from './store.js';
 import { renderBoard, panZoom, boardSize } from './board.js';
-import { byId, status, isDone, progress, docProgress, openNow, wouldClose, unlockedBy, stats, resetRepeats, search, dependents } from './logic.js';
-import { normalize, parseImport, newFocus, PALETTE } from './format.js';
+import { byId, status, isDone, progress, docProgress, openNow, wouldClose, unlockedBy, stats, resetRepeats, search, dependents, taskDone, goalCount, tidyLayout } from './logic.js';
+import { normalize, parseImport, newFocus, PALETTE, GOAL_MAX } from './format.js';
 import { detail, overview, openList, editTree, editFocus, importPreview, statsView, templatePicker, searchResults, esc } from './views.js';
 import { mergeDocs, replaceDocs, diffDocs, aiPrompt, AI_REQUESTS, isOlder, isUntouchedExample } from './sync.js';
 import { SND, play, saveSound, setVolume, setMusicVolume } from './sound.js';
@@ -260,7 +260,12 @@ function toggleTask(t, f, i) {
   // A tick records when it happened (doneAt), for the stats screen and completion dates.
   const flip = () => { const k = f.tasks[i]; k.done = !k.done; if (k.done) k.doneAt = new Date().toISOString(); else delete k.doneAt; };
   const after = () => {
-    if (!isDone(f)) { play(f.tasks[i].done ? 'tick' : 'untick'); return; }
+    if (!isDone(f)) {
+      const k = f.tasks[i], n = k.goal && k.done ? goalCount(k) : 0;
+      play(k.done ? 'tick' : 'untick');
+      if (n) toast(n >= k.goal ? 'Goal reached: ' + k.text : `${n} of ${k.goal} ${k.repeat === 'daily' ? 'days' : 'weeks'}`, n >= k.goal ? '' : k.text);
+      return;
+    }
     play('complete');
     stamp(f.id);
     const un = unlockedBy(t, f, before).map(x => x.title);
@@ -297,6 +302,15 @@ function moveFocus(id, col, row) {
   ui.sel = id; ui.panel = null;
   if (!f || (f.col === col && f.row === row) || t.focuses.some(o => o !== f && o.col === col && o.row === row)) { renderAll(); return; }
   mutate(() => { f.col = col; f.row = row; });
+}
+
+function tidyTree(t) {
+  const spots = tidyLayout(t);
+  if (t.focuses.every(f => f.col === spots.get(f.id)[0] && f.row === spots.get(f.id)[1])) return toast('Already tidy', 'Every focus is in place.');
+  mutate(() => t.focuses.forEach(f => { [f.col, f.row] = spots.get(f.id); }));
+  pz.fit();
+  const depth = store.undo.length;
+  toast('Layout tidied', '', { label: 'Undo', run: () => { if (store.undo.length === depth && undo()) pz.fit(); else toast('Not undone', 'Something else changed since. Use the undo arrow at the top.'); } });
 }
 
 function setPos(t, f, col, row) {
@@ -376,6 +390,7 @@ sheet.addEventListener('click', e => {
   if (a === 'close') return closeSheet();
   if (a === 'pick') return select(b.dataset.id);
   if (a === 'addFocus') return addFocus(null);
+  if (a === 'tidy') return tidyTree(t);
   if (a === 'color') return mutate(() => { t.color = b.dataset.c; });
   if (a === 'delTree') {
     return ask('Delete this tree?', `<b>${esc(t.name)}</b> and its ${t.focuses.length} focuses will be removed. Undo can bring it back.`, 'Delete tree', () => {
@@ -415,7 +430,8 @@ sheet.addEventListener('change', e => {
   if (!f) return;
   if (el.dataset.task !== undefined) return toggleTask(t, f, +el.dataset.task);
   if (el.dataset.due !== undefined) return setDue(f, el.value);
-  if (el.dataset.rep !== undefined) return mutate(() => { const k = f.tasks[+el.dataset.rep]; if (el.value) k.repeat = el.value; else delete k.repeat; });
+  if (el.dataset.rep !== undefined) return mutate(() => { const k = f.tasks[+el.dataset.rep]; if (el.value) k.repeat = el.value; else { delete k.repeat; delete k.goal; } });
+  if (el.dataset.goal !== undefined) return mutate(() => { const k = f.tasks[+el.dataset.goal], n = Math.min(GOAL_MAX, Math.round(+el.value)); if (n >= 2) k.goal = n; else delete k.goal; });
   if (el.dataset.req) { const id = el.dataset.req; if (el.checked && dependents(t, f.id).has(id)) { renderAll(); return; } return mutate(() => { f.requires = el.checked ? [...f.requires, id] : f.requires.filter(x => x !== id); }); }
   if (el.dataset.ex) {
     const o = m.get(el.dataset.ex);
@@ -543,7 +559,7 @@ async function syncReminders() {
       if (!f.due || isDone(f)) continue;
       const [y, mo, d] = f.due.split('-').map(Number), at = new Date(y, mo - 1, d, PREFS.remindHour);
       if (at.getTime() <= now) continue;
-      const left = f.tasks.filter(k => !k.done).length;
+      const left = f.tasks.filter(k => !taskDone(k)).length;
       list.push({ id: reminderId(t.id + '/' + f.id), title: 'Due today: ' + f.title, body: `${t.name}: ${left} ${left === 1 ? 'task' : 'tasks'} left`, schedule: { at, allowWhileIdle: true }, isExactNotification: false, extra: { tree: t.id, focus: f.id } });
     }
     list.sort((a, b) => a.schedule.at - b.schedule.at);
@@ -586,7 +602,7 @@ setInterval(tidyRepeats, 5 * 60e3);
 const BACKUP_DIR = 'Focus tree';
 async function autoBackup(now = false) {
   const FS = native ? plugin('Filesystem') : null;
-  if (!FS || !store.doc) return false;
+  if (!FS || !store.doc || store.unread) return false; // never back up the stand-in trees
   const last = lsGet(LS.autoAt), changed = store.doc.savedAt;
   if (!now && !(changed && (!last || (changed > last && Date.now() - Date.parse(last) >= 7 * DAY)))) return false;
   try {

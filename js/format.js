@@ -155,7 +155,8 @@ function jsonErrorOffset(s) {
 
 const str = v => (typeof v === 'string' ? v : v == null ? '' : String(v));
 const isTime = v => typeof v === 'string' && !Number.isNaN(Date.parse(v));
-export const HISTORY = 200; // earlier tick times kept per repeating task
+export const HISTORY = 400; // earlier tick times kept per repeating task; more than GOAL_MAX, so a goal can always be reached
+export const GOAL_MAX = 365; // a repeating task's goal: 2 to this many days or weeks
 /** True for a real calendar date written YYYY-MM-DD, the form a focus's "due" uses. */
 export function isDay(s) {
   if (typeof s !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(s)) return false;
@@ -209,6 +210,10 @@ export function normalize(input, { breakLoops = false } = {}) {
           if (out.done && isTime(k.doneAt)) out.doneAt = k.doneAt;
           if (REPEATS.includes(k.repeat)) out.repeat = k.repeat;
           else if (k.repeat) fixes.push(`${where}, the task "${out.text}" in "${title}" repeats "${str(k.repeat)}", which the app doesn't support; it now happens once.`);
+          if (k.goal !== undefined && k.goal !== null) {
+            if (out.repeat && Number.isInteger(k.goal) && k.goal >= 2 && k.goal <= GOAL_MAX) out.goal = k.goal;
+            else fixes.push(`${where}, the task "${out.text}" in "${title}" had a goal that can't be used (it needs "repeat" and a whole number from 2 to ${GOAL_MAX}); it was dropped.`);
+          }
           const history = Array.isArray(k.history) ? k.history.filter(isTime).sort((a, b) => Date.parse(a) - Date.parse(b)).slice(-HISTORY) : [];
           if (history.length) out.history = history;
           return out;

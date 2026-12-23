@@ -47,10 +47,17 @@ async function idbPut(key, value) {
   });
 }
 
+const LOCAL = 'focustree-doc', ASIDE = 'focustree-doc-aside';
+const readLocal = key => { try { return JSON.parse(localStorage.getItem(key)); } catch { return null; } };
+let unread = false; // the saved trees couldn't be read this time, so they must not be saved over
+
 async function readSaved() {
-  try { const v = await idbGet(KEY); if (v) return v; } catch { /* fall through */ }
-  try { const l = localStorage.getItem('focustree-doc'); if (l) return JSON.parse(l); } catch { /* none */ }
-  return null;
+  let v;
+  try { v = await idbGet(KEY).catch(() => { dbp = null; return idbGet(KEY); }); } // one retry
+  catch { unread = true; return readLocal(ASIDE) || readLocal(LOCAL); }
+  // localStorage holds a copy only when IndexedDB refused a save; use it if it's the newer one.
+  const l = readLocal(LOCAL);
+  return l && (!v || (l.savedAt || '') > (v.savedAt || '')) ? l : v || null;
 }
 
 /**
@@ -78,6 +85,8 @@ export async function load() {
     saved = await res.json();
   }
   store.doc = saved;
+  store.unread = unread;
+  if (unread) store.notice = { head: 'Your saved trees could not be read', body: 'They have not been changed. Close the app and open it again. Changes made now are kept separately.' };
   store.saved = 'Saved on this device';
   // Ask the browser not to clear this site's storage when space runs low.
   navigator.storage?.persist?.().catch(() => {});
@@ -95,10 +104,13 @@ export async function flush() {
   saveTimer = null;
   const doc = store.doc;
   try {
+    if (unread) throw new Error('not read');
     await idbPut(KEY, doc);
+    try { localStorage.removeItem(LOCAL); } catch { /* ignore */ }
     store.saved = 'Saved on this device';
+    tabs?.postMessage('saved');
   } catch {
-    try { localStorage.setItem('focustree-doc', JSON.stringify(doc)); store.saved = 'Saved on this device'; }
+    try { localStorage.setItem(unread ? ASIDE : LOCAL, JSON.stringify(doc)); store.saved = 'Saved on this device'; }
     catch { store.saved = 'Not saved: storage is full or blocked'; }
   }
   emit('saved');
@@ -106,6 +118,19 @@ export async function flush() {
 
 // Save right away when the app goes to the background (phones may kill it there).
 addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden' && saveTimer) flush(); });
+
+// The app open in two tabs: when one saves, the others take over its version, so none of them later
+// saves an old copy over it. Undo steps from before that would bring the old copy back, so they go.
+const tabs = 'BroadcastChannel' in window ? new BroadcastChannel('focustree') : null;
+if (tabs) tabs.onmessage = async () => {
+  if (saveTimer || unread || !store.doc) return; // our own change is about to be saved
+  const v = await idbGet(KEY).catch(() => null), { doc } = v ? normalize(v) : {};
+  if (!doc || saveTimer) return;
+  store.doc = doc;
+  store.undo.length = 0;
+  lastKey = '';
+  emit();
+};
 
 /* ---------- changes and undo ---------- */
 

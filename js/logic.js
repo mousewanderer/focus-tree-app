@@ -1,7 +1,7 @@
 // Focus rules (plan: "How it works"). Pure functions over focustree data; Node tests import this.
 //
 // A focus's state is derived from its tasks and links every time, never stored:
-//   done    started, at least one task, every task ticked
+//   done    started, at least one task, every task finished: ticked, or its goal reached
 //   active  started
 //   closed  an exclusive partner is started
 //   avail   requirements met (all of them, or any one when requireAny)
@@ -17,7 +17,21 @@ export const LABEL = { locked: 'Locked', avail: 'Available', active: 'In progres
 
 export const byId = tree => new Map(tree.focuses.map(f => [f.id, f]));
 
-export const isDone = f => f.started && f.tasks.length > 0 && f.tasks.every(k => k.done);
+/** How many days (or weeks) a repeating task was ticked in. Two ticks in one day, say on two devices, count once. */
+export function goalCount(k) {
+  const periods = new Set((k.history || []).map(h => periodStart(k.repeat, new Date(h))));
+  if (k.done) periods.add(k.doneAt ? periodStart(k.repeat, new Date(k.doneAt)) : 'undated');
+  return periods.size;
+}
+/** A task with a goal ("14 days") is finished once it's reached; any other task when it's ticked. */
+export const taskDone = k => (k.goal ? goalCount(k) >= k.goal : k.done);
+/** Tasks finished, tasks in all, and the share of the work done (0 to 1), where a goal counts bit by bit. */
+export function taskProgress(f) {
+  const total = f.tasks.length, sum = f.tasks.reduce((n, k) => n + (k.goal ? Math.min(1, goalCount(k) / k.goal) : +k.done), 0);
+  return { done: f.tasks.filter(taskDone).length, total, share: total ? sum / total : 0 };
+}
+
+export const isDone = f => f.started && f.tasks.length > 0 && f.tasks.every(taskDone);
 
 export function status(f, m) {
   if (isDone(f)) return 'done';
@@ -59,7 +73,10 @@ const dayNum = key => { const [y, m, d] = key.split('-').map(Number); return Mat
 export function completedAt(f) {
   if (!isDone(f)) return null;
   let best = null;
-  for (const k of f.tasks) if (k.doneAt && (!best || Date.parse(k.doneAt) > Date.parse(best))) best = k.doneAt;
+  for (const k of f.tasks) {
+    const at = k.doneAt || k.history?.at(-1);
+    if (at && (!best || Date.parse(at) > Date.parse(best))) best = at;
+  }
   return best;
 }
 
@@ -135,12 +152,12 @@ export function periodStart(repeat, now = new Date()) {
  * tick time to "history". Completed focuses are left alone: completing a focus is for good.
  * Changes doc in place; returns how many tasks were reset.
  */
-export function resetRepeats(doc, now = new Date(), keep = 200) {
+export function resetRepeats(doc, now = new Date(), keep = 400) {
   let n = 0;
   for (const tree of doc.trees) for (const f of tree.focuses) {
     if (isDone(f)) continue;
     for (const k of f.tasks) {
-      if (!k.repeat || !k.done) continue;
+      if (!k.repeat || !k.done || (k.goal && taskDone(k))) continue; // a reached goal stays ticked
       if (k.doneAt && Date.parse(k.doneAt) >= periodStart(k.repeat, now)) continue;
       if (k.doneAt) k.history = [...(k.history || []), k.doneAt].slice(-keep);
       k.done = false;
@@ -149,6 +166,39 @@ export function resetRepeats(doc, now = new Date(), keep = 200) {
     }
   }
   return n;
+}
+
+/* ---------- layout ---------- */
+
+/**
+ * Tidy grid spots for a tree: a Map of focus id to [col, row]. Each focus sits one row below its
+ * lowest requirement, and a parent sits over the middle of its children. Branches keep their
+ * left-to-right order. Needs a tree without requirement loops.
+ */
+export function tidyLayout(tree) {
+  const m = byId(tree), rows = new Map(), kids = new Map(tree.focuses.map(f => [f.id, []])), roots = [];
+  const row = id => {
+    if (!rows.has(id)) rows.set(id, Math.max(-1, ...m.get(id).requires.filter(r => m.has(r)).map(row)) + 1);
+    return rows.get(id);
+  };
+  for (const f of [...tree.focuses].sort((a, b) => a.col - b.col || a.row - b.row)) {
+    const parents = f.requires.filter(r => m.has(r)), r = row(f.id);
+    // With several parents, it hangs under the nearest of those right above it.
+    const near = parents.filter(p => row(p) === r - 1).sort((a, b) => Math.abs(m.get(a).col - f.col) - Math.abs(m.get(b).col - f.col))[0];
+    (near ? kids.get(near) : roots).push(f.id);
+  }
+  const col = new Map(), next = []; // next free column in each row
+  const shift = (id, by) => { col.set(id, col.get(id) + by); next[row(id)] = Math.max(next[row(id)], col.get(id) + 1); kids.get(id).forEach(k => shift(k, by)); };
+  const place = id => {
+    const r = row(id), ks = kids.get(id), free = next[r] ?? 0;
+    ks.forEach(place);
+    const mid = ks.length ? Math.floor((col.get(ks[0]) + col.get(ks.at(-1))) / 2) : free;
+    col.set(id, mid); next[r] = Math.max(free, mid + 1);
+    // The branch is the rightmost thing in each of its rows so far, so moving it right is always safe.
+    if (mid < free) shift(id, free - mid);
+  };
+  roots.forEach(place);
+  return new Map(tree.focuses.map(f => [f.id, [col.get(f.id), row(f.id)]]));
 }
 
 /* ---------- search ---------- */
