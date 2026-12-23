@@ -1,8 +1,8 @@
 // The parts only the Android app has: due date notifications, the home-screen widget and the weekly automatic backup.
 // In a browser every function here does nothing.
 
-import { store } from './store.js';
-import { isDone, taskDone, widgetData } from './logic.js';
+import { store, mutate, flush } from './store.js';
+import { isDone, taskDone, widgetData, applyTicks } from './logic.js';
 import { PREFS } from './prefs.js';
 import { toast } from './dialogs.js';
 import { native, plugin, LS, lsGet, lsSet, exportText, exportName, DAY } from './device.js';
@@ -82,6 +82,29 @@ function sendWidget() {
 }
 // Going to the home screen right after a tick: send it before the page is paused.
 document.addEventListener('visibilitychange', () => { if (document.hidden && widgetTimer) sendWidget(); });
+
+// Ticks made on the widget wait on the phone until the app collects them. They are cleared there only
+// after the trees are saved, and applying one twice does nothing, so a crash in between loses nothing.
+let collecting = null, more = false;
+export function collectTicks(report) {
+  if (!widget() || !store.doc || store.unread) return;
+  if (collecting) { more = true; return; }
+  collecting = collect(report).catch(e => console.warn('Widget ticks:', e)).finally(() => { collecting = null; if (more) { more = false; collectTicks(report); } });
+}
+async function collect(report) {
+  const { ticks } = await widget().take();
+  if (!ticks?.length) return;
+  let r = applyTicks(JSON.parse(JSON.stringify(store.doc)), ticks); // a dry run, so no empty undo step
+  if (r.applied) {
+    mutate(d => { r = applyTicks(d, ticks); });
+    await flush();
+    if (!store.saved.startsWith('Saved')) return; // kept on the widget for the next try
+  }
+  await widget().taken({ ids: ticks.map(t => t.id) });
+  report(r);
+}
+export const listenTicks = report => { widget()?.addListener('tick', () => collectTicks(report)); };
+
 /** Tapping the widget opens its focus, also when that tap started the app. */
 export const listenWidget = open => { widget()?.addListener('open', d => open(d.tree, d.focus)); };
 /** Asks Android to put the widget on the home screen. False when the home screen can't be asked. */

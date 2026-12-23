@@ -185,20 +185,60 @@ export function resetRepeats(doc, now = new Date(), keep = 400) {
  * What the Android widget shows: up to 8 open focuses, those with a due date first (soonest first),
  * then the ones in progress, then the rest. The widget redraws while the app is closed, so it gets
  * dates rather than words, and for a ticked repeating task `from`, when it can be ticked again.
+ * It can also tick tasks (applyTicks), so each task says what a tick would do: `gain` in percent and,
+ * with a goal, how many days or weeks are `left`. `ask`: starting the focus closes another path, so
+ * that has to happen in the app.
  */
 export function widgetData(doc, limit = 8) {
   const rank = x => (nextDue(x.focus) ? 0 : x.st === 'active' ? 1 : 2);
   const items = openNow(doc).sort((a, b) => rank(a) - rank(b) || (nextDue(a.focus) || '').localeCompare(nextDue(b.focus) || ''));
-  const again = k => {
-    const d = new Date(periodStart(k.repeat, new Date(k.doneAt || Date.now())));
+  const again = (k, at = k.doneAt || Date.now()) => {
+    const d = new Date(periodStart(k.repeat, new Date(at)));
     d.setDate(d.getDate() + (k.repeat === 'weekly' ? 7 : 1));
     return d.getTime();
   };
-  return { items: items.slice(0, limit).map(({ tree, focus: f }) => ({
+  return { items: items.slice(0, limit).map(({ tree, focus: f, st }) => ({
     tree: tree.id, treeName: tree.name, color: tree.color, focus: f.id, title: f.title, icon: f.icon,
-    due: nextDue(f) || '', percent: Math.round(taskProgress(f).share * 100),
-    tasks: f.tasks.filter(k => !k.done || (k.repeat && !(k.goal && taskDone(k)))).slice(0, 20).map(k => ({ text: k.text, from: k.done ? again(k) : 0 })),
+    due: nextDue(f) || '', percent: taskProgress(f).share * 100, ask: st === 'avail' && wouldClose(f, byId(tree)).length > 0,
+    tasks: f.tasks.filter(k => !k.done || (k.repeat && !(k.goal && taskDone(k)))).slice(0, 50).map(k => ({
+      text: k.text, done: k.done, repeat: k.repeat || '', from: k.done && k.repeat ? again(k) : 0,
+      goal: !!k.goal, left: k.goal ? k.goal - goalCount(k) : 0, gain: 100 / f.tasks.length / (k.goal || 1),
+      // Days or weeks already counted, so a widget tick the app has applied isn't counted again.
+      known: k.goal ? [...new Set((k.history || []).slice(-60).map(h => again(k, h)))] : [],
+    })),
   })) };
+}
+
+/**
+ * Applies ticks made on the widget: [{ tree, focus, text, at (ms) }], oldest first. Each keeps the time
+ * it was made. Safe to run twice on the same ticks. Changes doc in place; returns how many were
+ * applied, the focuses they completed, and the texts of those that no longer fit (the task was
+ * renamed or removed, or its path is closed).
+ */
+export function applyTicks(doc, ticks) {
+  const out = { applied: 0, completed: [], missed: [] };
+  for (const t of [...ticks].sort((a, b) => a.at - b.at)) {
+    const tree = doc.trees.find(x => x.id === t.tree), m = tree && byId(tree), f = m?.get(t.focus);
+    const same = f ? f.tasks.filter(k => k.text === t.text) : [], k = same.find(x => !x.done) || same[0];
+    const at = new Date(t.at).toISOString();
+    if (!k) { out.missed.push(t.text); continue; }
+    if (k.doneAt === at || k.history?.includes(at) || isDone(f)) continue; // applied before, or nothing left to do
+    const st = status(f, m);
+    if (st === 'locked' || st === 'closed' || (st === 'avail' && wouldClose(f, m).length)) { out.missed.push(t.text); continue; }
+    if (k.done) {
+      if (!k.repeat) continue;
+      // Ticked in another day or week too: the later tick is the current one, the other is history.
+      const [now, was] = [periodStart(k.repeat, new Date(t.at)), k.doneAt ? periodStart(k.repeat, new Date(k.doneAt)) : NaN];
+      if (now === was) continue;
+      const old = now > was ? k.doneAt : at;
+      if (old) k.history = [...(k.history || []), old].sort((a, b) => Date.parse(a) - Date.parse(b)).slice(-400);
+      if (old !== at) k.doneAt = at;
+    } else { k.done = true; k.doneAt = at; }
+    f.started = true;
+    out.applied++;
+    if (isDone(f)) out.completed.push(f.title);
+  }
+  return out;
 }
 
 /* ---------- layout ---------- */

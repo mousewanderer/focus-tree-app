@@ -14,7 +14,7 @@ import { PREFS, CHOICES, setPref, applyPrefs } from './prefs.js';
 import { guideView } from './guide.js';
 import { $, modal, closeModal, ask, toast } from './dialogs.js';
 import { native, plugin, LS, lsGet, lsSet } from './device.js';
-import { allowReminders, scheduleReminders, listenReminders, scheduleWidget, listenWidget, pinWidget, autoBackup } from './android.js';
+import { allowReminders, scheduleReminders, listenReminders, scheduleWidget, listenWidget, listenTicks, collectTicks, pinWidget, autoBackup } from './android.js';
 import { transferUI, checkReminder, initTransfer } from './transfer.js';
 
 const wide = matchMedia('(min-width: 900px)');
@@ -541,6 +541,14 @@ function searchUI() {
 const tidyRepeats = () => { if (store.doc) adjust(d => resetRepeats(d)); };
 setInterval(tidyRepeats, 5 * 60e3);
 
+// Ticks made on the home-screen widget have just been added. The undo arrow reverses them together.
+function widgetTicks({ applied, completed, missed }) {
+  tidyRepeats(); // one made yesterday on a daily task belongs in its history
+  if (completed.length) { if (!document.hidden) play('complete'); toast('Focus completed: ' + completed.join(', '), 'Ticked on the widget.'); }
+  else if (applied) toast(applied === 1 ? '1 task ticked on the widget' : applied + ' tasks ticked on the widget', '');
+  if (missed.length) toast('Not ticked: ' + missed.join(', '), 'The task or its focus has changed since the widget showed it.');
+}
+
 /* ---------- menu: sound, backup, install, reset ---------- */
 
 $('menu').addEventListener('click', e => {
@@ -679,9 +687,11 @@ async function boot() {
   const openFrom = (treeId, focusId) => { closeModal(); goTo(treeId, focusId); };
   listenReminders(openFrom);
   listenWidget(openFrom);
+  listenTicks(widgetTicks);
+  collectTicks(widgetTicks);
   scheduleReminders();
   // Due labels count days, so refresh them when the app comes back after a while.
-  document.addEventListener('visibilitychange', () => { if (!document.hidden && !quiet) { tidyRepeats(); renderAll(); autoBackup(); } });
+  document.addEventListener('visibilitychange', () => { if (!document.hidden && !quiet) { tidyRepeats(); renderAll(); autoBackup(); collectTicks(widgetTicks); } });
   autoBackup();
   // The Android app ships its files inside the APK, so it needs no service worker.
   if (!native && 'serviceWorker' in navigator && location.protocol !== 'file:') navigator.serviceWorker.register('sw.js').catch(() => {});
