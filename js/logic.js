@@ -10,6 +10,8 @@
 //
 // Time: a ticked task may carry "doneAt" (when it was ticked) and a focus may carry "due"
 // (YYYY-MM-DD). Stats and due dates are worked out from those, in the device's local time.
+// A task with "repeat" unticks itself each day or week (resetRepeats); its old tick times
+// move to "history" so the stats still count them.
 
 export const LABEL = { locked: 'Locked', avail: 'Available', active: 'In progress', done: 'Completed', closed: 'Path closed' };
 
@@ -84,7 +86,10 @@ export function stats(doc, now = new Date()) {
   const ticks = [], done = [];
   let undated = 0;
   for (const tree of doc.trees) for (const focus of tree.focuses) {
-    for (const k of focus.tasks) if (k.done) { if (k.doneAt) ticks.push(new Date(k.doneAt)); else undated++; }
+    for (const k of focus.tasks) {
+      if (k.done) { if (k.doneAt) ticks.push(new Date(k.doneAt)); else undated++; }
+      for (const h of k.history || []) ticks.push(new Date(h));
+    }
     const at = completedAt(focus);
     if (at) done.push({ tree, focus, at });
   }
@@ -104,6 +109,63 @@ export function stats(doc, now = new Date()) {
 
   done.sort((a, b) => Date.parse(b.at) - Date.parse(a.at));
   return { weeks, week: weeks[7], ticks: ticks.length, undated, streak, longest, completed: done.length, recent: done.slice(0, 5) };
+}
+
+/* ---------- repeating tasks ---------- */
+
+/** Start of the period a repeating task's tick counts for: local midnight today, or this Monday. */
+export function periodStart(repeat, now = new Date()) {
+  const d = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  if (repeat === 'weekly') d.setDate(d.getDate() - (d.getDay() + 6) % 7);
+  return d.getTime();
+}
+
+/**
+ * Unticks repeating tasks ticked before the current day (daily) or week (weekly), moving the old
+ * tick time to "history". Completed focuses are left alone: completing a focus is for good.
+ * Changes doc in place; returns how many tasks were reset.
+ */
+export function resetRepeats(doc, now = new Date(), keep = 200) {
+  let n = 0;
+  for (const tree of doc.trees) for (const f of tree.focuses) {
+    if (isDone(f)) continue;
+    for (const k of f.tasks) {
+      if (!k.repeat || !k.done) continue;
+      if (k.doneAt && Date.parse(k.doneAt) >= periodStart(k.repeat, now)) continue;
+      if (k.doneAt) k.history = [...(k.history || []), k.doneAt].slice(-keep);
+      k.done = false;
+      delete k.doneAt;
+      n++;
+    }
+  }
+  return n;
+}
+
+/* ---------- search ---------- */
+
+const fold = s => String(s ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+
+/**
+ * Focuses in any tree whose title, description, reward or tasks hold every word of the query
+ * (ignoring case and accents). Title matches come first; `task` is the first matching task otherwise.
+ */
+export function search(doc, query, limit = 40) {
+  const words = fold(query).split(/\s+/).filter(Boolean);
+  if (!words.length) return [];
+  const out = [];
+  for (const tree of doc.trees) {
+    const m = byId(tree);
+    for (const focus of tree.focuses) {
+      const title = fold(focus.title);
+      const text = [title, fold(focus.description), fold(focus.reward), ...focus.tasks.map(k => fold(k.text))].join('\n');
+      if (!words.every(w => text.includes(w))) continue;
+      const inTitle = words.every(w => title.includes(w));
+      const task = inTitle ? null : focus.tasks.find(k => words.some(w => fold(k.text).includes(w)));
+      out.push({ tree, focus, st: status(focus, m), inTitle, task: task ? task.text : null });
+    }
+  }
+  out.sort((a, b) => b.inTitle - a.inTitle);
+  return out.slice(0, limit);
 }
 
 /** Exclusive partners that starting this focus would close. */

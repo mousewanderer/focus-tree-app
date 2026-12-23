@@ -4,6 +4,8 @@
 
 import { badge, iconSvg, ICON_NAMES } from './icons.js';
 import { byId, status, isDone, progress, openNow, LABEL, completedAt, dueInfo, dueText } from './logic.js';
+
+const REPEAT_LABEL = { daily: 'Daily', weekly: 'Weekly' };
 import { PALETTE } from './format.js';
 
 export const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -29,7 +31,7 @@ function dueField(f) {
 
 function taskList(f, off, attrs = '') {
   if (!f.tasks.length) return '<p class="hint">No tasks yet. Use Edit to add some.</p>';
-  return `<ul class="tasks${off ? ' off' : ''}">${f.tasks.map((k, i) => `<li><label class="${k.done ? 'dn' : ''}"><input type="checkbox" data-task="${i}"${attrs} ${k.done ? 'checked' : ''} ${off ? 'disabled' : ''}><span>${esc(k.text)}</span></label></li>`).join('')}</ul>`;
+  return `<ul class="tasks${off ? ' off' : ''}">${f.tasks.map((k, i) => `<li><label class="${k.done ? 'dn' : ''}"><input type="checkbox" data-task="${i}"${attrs} ${k.done ? 'checked' : ''} ${off ? 'disabled' : ''}><span>${esc(k.text)}</span>${k.repeat ? `<small class="rep">${REPEAT_LABEL[k.repeat]}</small>` : ''}</label></li>`).join('')}</ul>`;
 }
 
 /** Detail of one focus: what the sheet shows when a focus is tapped. */
@@ -99,8 +101,9 @@ export function editFocus(tree, f) {
 <label class="f"><span>Description</span><textarea data-f="description">${esc(f.description)}</textarea></label>
 <label class="f"><span>On completion</span><textarea data-f="reward">${esc(f.reward)}</textarea></label>
 ${dueField(f)}
-<div class="f"><span>Tasks</span>${f.tasks.map((k, i) => `<div class="trow"><input type="text" data-tt="${i}" value="${esc(k.text)}" aria-label="Task ${i + 1}"><button data-act="taskUp" data-i="${i}" aria-label="Move up">↑</button><button data-act="taskDel" data-i="${i}" aria-label="Delete task">×</button></div>`).join('')}
-<div class="trow"><input type="text" id="newTask" placeholder="New task" enterkeyhint="done"><button data-act="taskAdd" aria-label="Add task">+</button></div></div>
+<div class="f"><span>Tasks</span>${f.tasks.map((k, i) => `<div class="trow task"><input type="text" data-tt="${i}" value="${esc(k.text)}" aria-label="Task ${i + 1}"><select data-rep="${i}" aria-label="How often task ${i + 1} repeats"><option value="">Once</option>${Object.entries(REPEAT_LABEL).map(([v, l]) => `<option value="${v}"${k.repeat === v ? ' selected' : ''}>${l}</option>`).join('')}</select><button data-act="taskUp" data-i="${i}" aria-label="Move up">↑</button><button data-act="taskDel" data-i="${i}" aria-label="Delete task">×</button></div>`).join('')}
+<div class="trow"><input type="text" id="newTask" placeholder="New task" enterkeyhint="done"><button data-act="taskAdd" aria-label="Add task">+</button></div>
+<p class="hint">A daily or weekly task unticks itself when a new day or week starts, until the focus is completed.</p></div>
 <div class="f"><span>Icon</span><div class="icons">${ICON_NAMES.map(k => `<button data-act="icon" data-ic="${k}" aria-label="${k}" aria-pressed="${f.icon === k}">${iconSvg(k)}</button>`).join('')}</div></div>
 <div class="f"><span>Requires</span>${checks('req', f.requires)}
 <label class="sw"><input type="checkbox" data-f="requireAny" ${f.requireAny ? 'checked' : ''}>Any one is enough (dashed line)</label></div>
@@ -133,12 +136,14 @@ function changeList(d) {
 }
 
 /** The preview before an import: where the file came from, and what Merge and Replace would each do. */
-export function importPreview({ incoming, local, older, merge, replace, fixes, others, drop }) {
+export function importPreview({ incoming, local, older, merge, replace, fixes, others, drop, renamed = [] }) {
   const n = incoming.trees.reduce((a, t) => a + t.focuses.length, 0);
   return `<h2>Import preview</h2>
 <p>The file has ${plural(incoming.trees.length, 'tree')} and ${plural(n, 'focus', 'focuses')}${incoming.device ? `, exported from <b>${esc(incoming.device)}</b>` : ''}.<br>
 <span class="hint">File last changed: ${when(incoming.savedAt)}. This device: ${when(local.savedAt)}.</span></p>
 ${older ? '<p class="note warn">This file is older than what is on this device. Merge keeps your newer changes; Replace would lose them.</p>' : ''}
+${incoming.savedAt ? '' : '<p class="note info">This file has no save time, like an answer from an AI chat. Replace applies its changes. Merge keeps this device\u2019s version of every focus that is in both and only adds the new ones.</p>'}
+${renamed.length ? `<details class="chg"><summary>${plural(renamed.length, 'focus', 'focuses')} kept ${renamed.length === 1 ? 'its' : 'their'} id</summary><p class="hint">The file gave ${renamed.length === 1 ? 'this focus a new id' : 'these focuses new ids'} but the same title, so ${renamed.length === 1 ? 'it is' : 'they are'} treated as the same and keep progress and links.</p><ul>${renamed.map(r => `<li>${esc(r.title)} <span class="crumb">${esc(r.tree)}</span></li>`).join('')}</ul></details>` : ''}
 ${fixes.length ? `<details class="chg"><summary>${plural(fixes.length, 'problem')} fixed on the way</summary><ul class="fixes">${fixes.map(x => `<li>${esc(x)}</li>`).join('')}</ul></details>` : ''}
 ${others.length ? `<label class="sw"><input type="checkbox" id="impDrop" ${drop ? 'checked' : ''}> Also remove trees that aren't in this file: ${others.map(esc).join(', ')}</label>` : ''}
 <div class="modes">
@@ -188,4 +193,13 @@ ${list.map(t => `<button class="tpl" data-tpl="${esc(t.id)}">${badge(t.focuses[0
 </div>
 ${list.length ? '' : '<p class="hint">The templates couldn\u2019t be loaded. Connect to the internet once and try again.</p>'}
 <div class="acts"><button class="btn" data-m="close">Cancel</button></div>`;
+}
+
+/* ---------- search ---------- */
+
+/** Results for the Search dialog, from logic.search(). */
+export function searchResults(hits, query) {
+  if (!query.trim()) return '<p class="hint">Type part of a focus, a task or a note. Every tree is searched.</p>';
+  if (!hits.length) return `<p class="hint">Nothing matches \u201c${esc(query.trim())}\u201d.</p>`;
+  return hits.map(h => `<button class="hit" data-tree="${esc(h.tree.id)}" data-focus="${esc(h.focus.id)}">${badge(h.focus.icon, h.st, h.tree.color, 40)}<span class="grow"><b>${esc(h.focus.title)}</b><span class="crumb">${esc(h.tree.name)}</span>${h.task ? `<span class="hit-task">Task: ${esc(h.task)}</span>` : ''}</span><span class="chip ${h.st}">${LABEL[h.st]}</span></button>`).join('');
 }

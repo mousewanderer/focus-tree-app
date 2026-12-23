@@ -115,6 +115,17 @@ export function mutate(fn, key = '') {
   emit();
 }
 
+/**
+ * A change the clock makes, not the person: repeating tasks unticking at the start of a new day or
+ * week. Saved, but with no undo step and no new savedAt, so merges don't treat it as an edit.
+ * fn returns how many things it changed.
+ */
+export function adjust(fn) {
+  const n = fn(store.doc);
+  if (n) { scheduleSave(); emit(); }
+  return n;
+}
+
 /** Replaces the whole document (restore, reset) as one undoable change. */
 export function replaceDoc(doc) {
   mutate(() => { store.doc = doc; });

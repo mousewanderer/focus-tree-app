@@ -236,6 +236,10 @@ main { position: relative; flex: 1; overflow: hidden; }
 .f textarea { min-height: 76px; resize: vertical; }
 .trow { display: flex; gap: 6px; margin-bottom: 4px; }
 .trow input { flex: 1; }
+/* An existing task: its text gets the full width, the controls sit under it. */
+.trow.task { flex-wrap: wrap; margin-bottom: 12px; }
+.trow.task input { flex: 1 0 100%; }
+.trow.task select { margin-right: auto; width: 110px; }
 .trow button, .mini { min-width: 44px; min-height: 44px; background: #2a2e24; border: 1px solid #4e4b3a; border-radius: 2px; }
 .icons { display: grid; grid-template-columns: repeat(auto-fill, minmax(44px, 1fr)); gap: 4px; }
 .icons button { height: 44px; background: #14160f; border: 1px solid #3e3c2f; border-radius: 2px; display: grid; place-items: center; }
@@ -363,3 +367,22 @@ main { position: relative; flex: 1; overflow: hidden; }
 .tpl-n { display: block; font: 500 13px var(--head); color: var(--brass); margin-top: 2px; }
 .tpl-blank { flex: none; width: 48px; height: 48px; display: grid; place-items: center; font: 500 28px var(--head); color: var(--brass); box-shadow: inset 0 0 0 1px #5d5944; clip-path: var(--cut4); }
 .tpl:focus-visible { outline: 2px solid var(--gold); outline-offset: -4px; }
+
+/* ---------- repeating tasks ---------- */
+.tasks .rep { margin-left: auto; flex: none; padding: 0 7px; font: 500 12px/20px var(--head); color: var(--verd); box-shadow: inset 0 0 0 1px #3d5a50; border-radius: 2px; }
+.trow select { flex: none; min-height: 44px; background: #14160f; border: 1px solid #4e4b3a; color: var(--ink); border-radius: 2px; padding: 0 4px; font-size: 15px; }
+
+/* ---------- search ---------- */
+.box input[type=search] { width: 100%; min-height: 48px; font-size: 17px; padding: 8px 12px; background: #14160f; border: 1px solid #6d6850; border-radius: 2px; color: var(--ink); }
+.box input[type=search]:focus-visible { outline: 2px solid var(--gold); outline-offset: -2px; }
+.results { display: grid; gap: 6px; margin: 10px 0 4px; max-height: 60vh; overflow: auto; }
+.hit { display: flex; align-items: center; gap: 10px; width: 100%; text-align: left; padding: 6px 10px; background: linear-gradient(#262a21, #1d2019); border: 0; box-shadow: var(--lit), inset 0 0 0 1px #33362b; clip-path: var(--cut4); color: var(--ink); }
+.hit svg { flex: none; }
+.hit b { font: 500 17px/1.2 var(--head); }
+.hit .crumb { display: block; margin: 0; }
+.hit-task { display: block; font-size: 14px; color: var(--dim); }
+.hit .chip { flex: none; }
+.hit:focus-visible { outline: 2px solid var(--gold); outline-offset: -4px; }
+
+/* ---------- import notes ---------- */
+.note.info { box-shadow: inset 3px 0 0 var(--brass); background: #2a2614; }

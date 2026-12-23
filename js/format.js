@@ -8,6 +8,8 @@ import { ICON_NAMES, DEFAULT_ICON } from './icons.js';
 
 export const FORMAT = 'focustree';
 export const VERSION = 1;
+/** How often a task can repeat. A repeating task unticks itself at the start of each day or week. */
+export const REPEATS = ['daily', 'weekly'];
 export const PALETTE = ['#6e2626', '#5d4d1d', '#2e4450', '#2b3564', '#4a2b55', '#5a3a20', '#3a3f45'];
 const PROTOTYPE_VERSION = 6;
 
@@ -153,6 +155,7 @@ function jsonErrorOffset(s) {
 
 const str = v => (typeof v === 'string' ? v : v == null ? '' : String(v));
 const isTime = v => typeof v === 'string' && !Number.isNaN(Date.parse(v));
+export const HISTORY = 200; // earlier tick times kept per repeating task
 /** True for a real calendar date written YYYY-MM-DD, the form a focus's "due" uses. */
 export function isDay(s) {
   if (typeof s !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(s)) return false;
@@ -166,7 +169,8 @@ const idList = v => (Array.isArray(v) ? v.filter(x => typeof x === 'string' && x
  * errors: problems that block the import (duplicate ids, requirement loops, unreadable shape).
  * fixes:  problems repaired on the way (broken links dropped, exclusive links mirrored,
  *         clashing grid spots moved, missing positions placed under their parent).
- * Optional keys are kept only when valid: a ticked task's "doneAt" time, a focus's "due" date.
+ * Optional keys are kept only when valid: a ticked task's "doneAt" time, a task's "repeat" and its
+ * "history" of earlier tick times, and a focus's "due" date.
  */
 export function normalize(input) {
   const errors = [], fixes = [];
@@ -203,6 +207,10 @@ export function normalize(input) {
           if (typeof k === 'string') return { text: k, done: false };
           const out = { text: str(k?.text), done: !!k?.done };
           if (out.done && isTime(k.doneAt)) out.doneAt = k.doneAt;
+          if (REPEATS.includes(k.repeat)) out.repeat = k.repeat;
+          else if (k.repeat) fixes.push(`${where}, the task "${out.text}" in "${title}" repeats "${str(k.repeat)}", which the app doesn't support; it now happens once.`);
+          const history = Array.isArray(k.history) ? k.history.filter(isTime).sort((a, b) => Date.parse(a) - Date.parse(b)).slice(-HISTORY) : [];
+          if (history.length) out.history = history;
           return out;
         })
         .filter(k => k.text.trim());

@@ -1,11 +1,11 @@
 // Wires the UI: header, tree tabs, tree view, Open now list, bottom sheet, menu and modals.
 // State lives in store.js; every change goes through mutate() and the subscriber re-renders.
 
-import { store, load, mutate, replaceDoc, undo, subscribe } from './store.js';
+import { store, load, mutate, adjust, replaceDoc, undo, subscribe } from './store.js';
 import { renderBoard, panZoom, boardSize } from './board.js';
-import { byId, status, isDone, progress, docProgress, openNow, wouldClose, unlockedBy, stats } from './logic.js';
+import { byId, status, isDone, progress, docProgress, openNow, wouldClose, unlockedBy, stats, resetRepeats, search } from './logic.js';
 import { normalize, parseImport, newFocus, PALETTE } from './format.js';
-import { detail, overview, openList, editTree, editFocus, importPreview, statsView, templatePicker, esc } from './views.js';
+import { detail, overview, openList, editTree, editFocus, importPreview, statsView, templatePicker, searchResults, esc } from './views.js';
 import { mergeDocs, replaceDocs, diffDocs, aiPrompt, AI_REQUESTS, isOlder, isUntouchedExample } from './sync.js';
 import { SND, play, saveSound, setVolume, setMusicVolume } from './sound.js';
 import { STATIONS, setStation, initMusic } from './music.js';
@@ -139,6 +139,16 @@ function switchView(v) {
   renderAll();
   if (v === 'tree') showTree();
   play('tab');
+}
+
+/** Opens a focus in any tree: the tree view, its tab, then the focus. */
+function goTo(treeId, focusId) {
+  const t = store.doc.trees.find(x => x.id === treeId);
+  if (!t || !byId(t).has(focusId)) return;
+  if (ui.view !== 'tree') switchView('tree');
+  if (ui.tab !== treeId) switchTab(treeId);
+  select(focusId);
+  if (wide.matches) pz.focusOn(focus());
 }
 
 /* ---------- modal, toast, menu ---------- */
@@ -296,6 +306,14 @@ $('editBar').addEventListener('click', e => {
 $('zoomIn').onclick = () => pz.zoomBy(1.25);
 $('zoomOut').onclick = () => pz.zoomBy(0.8);
 $('zoomFit').onclick = () => pz.fit();
+// Steps through this tree's open focuses (available or in progress), top to bottom, and opens each.
+$('nextOpen').onclick = () => {
+  const t = tree(), m = byId(t);
+  const open = t.focuses.filter(f => ['avail', 'active'].includes(status(f, m))).sort((a, b) => a.row - b.row || a.col - b.col);
+  if (!open.length) return toast('Nothing open in ' + t.name, 'Every focus here is done or waiting on another.');
+  const f = open[(open.findIndex(x => x.id === ui.sel) + 1) % open.length];
+  goTo(t.id, f.id);
+};
 
 /* ---------- events: Open now list ---------- */
 
@@ -365,6 +383,7 @@ sheet.addEventListener('change', e => {
   if (!f) return;
   if (el.dataset.task !== undefined) return toggleTask(t, f, +el.dataset.task);
   if (el.dataset.due !== undefined) return setDue(f, el.value);
+  if (el.dataset.rep !== undefined) return mutate(() => { const k = f.tasks[+el.dataset.rep]; if (el.value) k.repeat = el.value; else delete k.repeat; });
   if (el.dataset.req) { const id = el.dataset.req; return mutate(() => { f.requires = el.checked ? [...f.requires, id] : f.requires.filter(x => x !== id); }); }
   if (el.dataset.ex) {
     const o = m.get(el.dataset.ex);
@@ -499,13 +518,67 @@ async function syncReminders() {
 function listenReminders() {
   reminders()?.addListener('localNotificationActionPerformed', ({ notification }) => {
     const { tree: tid, focus: fid } = notification?.extra || {};
-    const t = store.doc.trees.find(x => x.id === tid);
-    if (!t || !byId(t).has(fid)) return;
     closeModal();
-    if (ui.view !== 'tree') switchView('tree');
-    if (ui.tab !== tid) switchTab(tid);
-    select(fid);
+    goTo(tid, fid);
   });
+}
+
+/* ---------- search ---------- */
+
+function searchUI() {
+  modal('<h2>Search</h2><input type="search" id="q" placeholder="Focus, task or note" aria-label="Search all trees" enterkeyhint="search" autocomplete="off" spellcheck="false"><div id="qRes" class="results"></div><div class="acts"><button class="btn" data-m="close">Close</button></div>');
+  const q = $('q'), res = $('qRes');
+  const run = () => { res.innerHTML = searchResults(search(store.doc, q.value), q.value); };
+  q.oninput = run;
+  q.onkeydown = e => { if (e.key === 'Enter') res.querySelector('.hit')?.click(); };
+  res.onclick = e => { const b = e.target.closest('.hit'); if (b) { closeModal(); goTo(b.dataset.tree, b.dataset.focus); } };
+  run();
+  q.focus();
+}
+
+/* ---------- repeating tasks ---------- */
+
+// Daily and weekly tasks untick themselves when a new day or week starts. Checked on start, when
+// the app comes back, and every few minutes while it is open (for midnight).
+const tidyRepeats = () => { if (store.doc) adjust(d => resetRepeats(d)); };
+setInterval(tidyRepeats, 5 * 60e3);
+
+/* ---------- automatic weekly backup (Android app) ---------- */
+
+// Once a week, if anything changed, a copy goes to Documents/Focus tree on the phone, where it
+// survives clearing the app's data or uninstalling it. The newest 8 copies are kept.
+const BACKUP_DIR = 'Focus tree';
+async function autoBackup(now = false) {
+  const FS = native ? plugin('Filesystem') : null;
+  if (!FS || !store.doc) return false;
+  const last = lsGet(LS.autoAt), changed = store.doc.savedAt;
+  if (!now && !(changed && (!last || (changed > last && Date.now() - Date.parse(last) >= 7 * DAY)))) return false;
+  try {
+    // Android 10 and older need the storage permission for the shared Documents folder.
+    const p = await FS.checkPermissions().catch(() => ({ publicStorage: 'granted' }));
+    if (p.publicStorage !== 'granted') {
+      if (!now) throw new Error('storage access is needed. Tap Back up now to allow it.');
+      if ((await FS.requestPermissions()).publicStorage !== 'granted') throw new Error('storage access was not allowed.');
+    }
+    await FS.writeFile({ path: `${BACKUP_DIR}/${exportName('json')}`, data: exportText(), directory: 'DOCUMENTS', encoding: 'utf8', recursive: true });
+    lsSet(LS.autoAt, new Date().toISOString());
+    lsSet(LS.autoErr, '');
+    try {
+      const { files } = await FS.readdir({ path: BACKUP_DIR, directory: 'DOCUMENTS' });
+      const old = files.map(f => (typeof f === 'string' ? f : f.name)).filter(n => /^focus-tree-\d{4}-\d{2}-\d{2}\.json$/.test(n)).sort().slice(0, -8);
+      for (const n of old) await FS.deleteFile({ path: `${BACKUP_DIR}/${n}`, directory: 'DOCUMENTS' }).catch(() => {});
+    } catch { /* keeping old copies is harmless */ }
+    return true;
+  } catch (e) {
+    lsSet(LS.autoErr, e?.message || String(e));
+    return false;
+  }
+}
+function autoText() {
+  const at = lsGet(LS.autoAt), err = lsGet(LS.autoErr);
+  return 'Once a week, if anything changed, a copy is saved to Documents/Focus tree on this phone. It stays there even if the app is removed. '
+    + (at ? `Last copy: ${new Date(at).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })}.` : 'No copy yet.')
+    + (err ? ` The last try failed: ${err}` : '');
 }
 
 /* ---------- menu: sound, backup, install, reset ---------- */
@@ -515,6 +588,7 @@ $('menu').addEventListener('click', e => {
   if (!a) return;
   toggleMenu(false);
   if (a === 'newtree') newTreeUI();
+  if (a === 'search') searchUI();
   if (a === 'stats') modal(statsView(stats(store.doc), docProgress(store.doc)));
   if (a === 'sound') soundUI();
   if (a === 'about') aboutUI();
@@ -570,14 +644,15 @@ function aboutUI() {
 // Running inside the Android app (Capacitor) rather than a browser.
 const native = !!window.Capacitor?.isNativePlatform?.();
 const plugin = name => window.Capacitor?.Plugins?.[name];
-const LS = { device: 'focustree-device', exported: 'focustree-exported', since: 'focustree-since', snooze: 'focustree-remind-snooze', notifyHint: 'focustree-notify-hint' };
+const LS = { device: 'focustree-device', exported: 'focustree-exported', since: 'focustree-since', snooze: 'focustree-remind-snooze', notifyHint: 'focustree-notify-hint', autoAt: 'focustree-autobackup', autoErr: 'focustree-autobackup-error' };
 const lsGet = k => { try { return localStorage.getItem(k); } catch { return null; } };
 const lsSet = (k, v) => { try { localStorage.setItem(k, v); } catch { /* ignore */ } };
 
 const guessDevice = () => (native || /Android/i.test(navigator.userAgent) ? 'Android phone' : /iPhone|iPad/i.test(navigator.userAgent) ? 'iPhone' : 'Laptop');
 const deviceName = () => lsGet(LS.device) || guessDevice();
 const exportText = () => JSON.stringify({ ...store.doc, device: deviceName() }, null, 1);
-const exportName = ext => `focus-tree-${new Date().toISOString().slice(0, 10)}.${ext}`;
+// Named with the local date (toISOString would give the UTC date, a day off near midnight).
+const exportName = ext => { const d = new Date(), p = n => String(n).padStart(2, '0'); return `focus-tree-${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}.${ext}`; };
 function markExported() { lsSet(LS.exported, new Date().toISOString()); $('reminder').hidden = true; }
 
 async function shareFile() {
@@ -617,6 +692,7 @@ function transferUI(prefill = '') {
 <h3>Export</h3>
 <div class="row">${native || navigator.canShare ? '<button class="btn pri" id="ioShare">Share file</button>' : ''}${native ? '' : '<button class="btn" id="ioDown">Download file</button>'}<button class="btn" id="ioCopy">Copy as text</button></div>
 <label class="f"><span>This device's name (shown when the file is imported elsewhere)</span><input type="text" id="ioDevice" value="${esc(deviceName())}"></label>
+${native ? `<h3>Automatic backup</h3><p class="hint" id="ioAutoText">${esc(autoText())}</p><div class="row"><button class="btn" id="ioAuto">Back up now</button></div>` : ''}
 <h3>Copy for AI</h3>
 <p class="hint">Copies your trees with instructions that keep the file in order. Paste it into any AI chat, then copy the AI's answer and import it below.</p>
 <label class="f"><span>What to copy</span><select id="ioScope"><option value="tree">This tree: ${esc(cur.name)}</option><option value="all">All trees</option></select></label>
@@ -636,6 +712,11 @@ function transferUI(prefill = '') {
     catch (e) { if (e?.name !== 'AbortError' && !/cancel/i.test(e?.message || '')) msg.textContent = 'Sharing failed: ' + (e?.message || e); }
   };
   if ($('ioDown')) $('ioDown').onclick = () => { downloadFile(); markExported(); msg.textContent = 'Downloaded.'; };
+  if ($('ioAuto')) $('ioAuto').onclick = async () => {
+    const ok = await autoBackup(true);
+    $('ioAutoText').textContent = autoText();
+    msg.textContent = ok ? 'Saved a copy to Documents/Focus tree.' : 'The copy couldn\u2019t be saved.';
+  };
   $('ioCopy').onclick = async () => { if (await copyText(exportText(), msg)) { markExported(); msg.textContent = 'Copied. Paste it somewhere safe, or into the app on your other device.'; } };
   $('ioAi').onclick = async () => {
     const ids = $('ioScope').value === 'tree' ? [tree().id] : null;
@@ -669,7 +750,7 @@ function previewUI(incoming, fixes, text) {
     modal(importPreview({
       incoming, local, older: isOlder(incoming, local), fixes: [...fixes, ...merged.fixes],
       merge: diffDocs(local, merged.doc), replace: diffDocs(local, replaced.doc),
-      others: others.map(t => t.name), drop,
+      others: others.map(t => t.name), drop, renamed: merged.renamed,
     }));
     if ($('impDrop')) $('impDrop').onchange = e => { drop = e.target.checked; render(); };
     $('impBack').onclick = () => transferUI(text);
@@ -722,6 +803,8 @@ if (native) plugin('App')?.addListener('backButton', () => {
 
 document.addEventListener('keydown', e => {
   if (e.key === 'Escape') { closeTop(); return; }
+  const typing = /INPUT|TEXTAREA|SELECT/.test(document.activeElement?.tagName);
+  if ((e.key === '/' && !typing && !$('modal').classList.contains('on')) || ((e.ctrlKey || e.metaKey) && e.key === 'k')) { e.preventDefault(); searchUI(); return; }
   if ((e.ctrlKey || e.metaKey) && e.key === 'z' && !/INPUT|TEXTAREA/.test(document.activeElement?.tagName)) { e.preventDefault(); $('undoBtn').click(); }
 });
 document.addEventListener('click', e => { if (e.target.closest('.btn,.ib,.icons button,.mini,.trow button,.swatches button')) play('click'); });
@@ -742,6 +825,7 @@ async function boot() {
   subscribe(kind => { if (kind === 'saved') renderSaved(); else if (store.doc) { renderAll(); scheduleReminders(); } });
   await load();
   if (!store.doc.trees.some(t => t.id === ui.tab)) ui.tab = store.doc.trees[0].id;
+  tidyRepeats();
   renderAll();
   if (ui.view === 'tree') showTree();
   checkReminder();
@@ -749,7 +833,8 @@ async function boot() {
   listenReminders();
   scheduleReminders();
   // Due labels count days, so refresh them when the app comes back after a while.
-  document.addEventListener('visibilitychange', () => { if (!document.hidden && !quiet) renderAll(); });
+  document.addEventListener('visibilitychange', () => { if (!document.hidden && !quiet) { tidyRepeats(); renderAll(); autoBackup(); } });
+  autoBackup();
   // The Android app ships its files inside the APK, so it needs no service worker.
   if (!native && 'serviceWorker' in navigator && location.protocol !== 'file:') navigator.serviceWorker.register('sw.js').catch(() => {});
 }

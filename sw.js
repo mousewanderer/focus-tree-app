@@ -2,7 +2,7 @@
 // Network first (so a new version shows up as soon as you're online), cached copy when offline.
 // Bump VERSION when the list of files below changes.
 
-const VERSION = 'focustree-v8';
+const VERSION = 'focustree-v9';
 const SHELL = [
   './', 'index.html', 'manifest.webmanifest', 'css/app.css', 'fonts/fonts.css',
   'fonts/Oswald.woff2', 'fonts/BarlowSemiCondensed-400.woff2', 'fonts/BarlowSemiCondensed-500.woff2', 'fonts/BarlowSemiCondensed-600.woff2',

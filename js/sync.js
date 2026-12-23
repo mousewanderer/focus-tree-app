@@ -11,7 +11,7 @@
 //   replace: each tree in the file becomes exactly the file's version.
 
 import { ICON_NAMES } from './icons.js';
-import { normalize } from './format.js';
+import { normalize, HISTORY } from './format.js';
 
 const clone = o => JSON.parse(JSON.stringify(o));
 const taskKey = t => t.text.trim().toLowerCase();
@@ -19,20 +19,57 @@ const taskKey = t => t.text.trim().toLowerCase();
 /** True when the incoming file's last change is older than this device's. */
 export const isOlder = (incoming, local) => !!(incoming.savedAt && local.savedAt && incoming.savedAt < local.savedAt);
 
-// A ticked task keeps the earlier of the two tick times, so stats count it once, on the day it was done.
+// A ticked task keeps the earlier of the two tick times, so stats count it once, on the day it was
+// done. A repeating task keeps the later one (this period's tick) and files the other in its history.
 const earlier = (a, b) => (!a ? b : !b ? a : Date.parse(a) <= Date.parse(b) ? a : b);
-const tick = (text, done, at) => (done && at ? { text, done, doneAt: at } : { text, done });
+const later = (a, b) => (earlier(a, b) === a ? b || a : a);
+const joinHistory = (...lists) => [...new Set(lists.flat().filter(Boolean))].sort((x, y) => Date.parse(x) - Date.parse(y)).slice(-HISTORY);
+
+function tick(k, done, at, history) {
+  const t = { text: k.text, done };
+  if (done && at) t.doneAt = at;
+  if (k.repeat) t.repeat = k.repeat;
+  const h = joinHistory(history || [], k.history || []).filter(x => x !== t.doneAt);
+  if (h.length) t.history = h;
+  return t;
+}
 
 function mergeFocus(win, lose) {
-  const loseDone = new Map(lose.tasks.filter(k => k.done).map(k => [taskKey(k), k.doneAt || '']));
+  const other = new Map(lose.tasks.map(k => [taskKey(k), k]));
   const tasks = win.tasks.map(k => {
-    const other = loseDone.get(taskKey(k));
-    return tick(k.text, k.done || other !== undefined, earlier(k.done ? k.doneAt : '', other));
+    const o = other.get(taskKey(k)), a = k.done ? k.doneAt : '', b = o?.done ? o.doneAt : '';
+    const done = k.done || !!o?.done;
+    if (!k.repeat) return tick(k, done, earlier(a, b), o?.history);
+    const at = later(a, b);
+    return tick(k, done, at, [...(o?.history || []), a !== at ? a : '', b !== at ? b : '']);
   });
   // A task ticked on the other side survives even if this side renamed or removed it.
   const have = new Set(tasks.map(taskKey));
-  for (const k of lose.tasks) if (k.done && !have.has(taskKey(k))) tasks.push(tick(k.text, true, k.doneAt));
+  for (const k of lose.tasks) if (k.done && !have.has(taskKey(k))) tasks.push(tick(k, true, k.doneAt));
   return { ...clone(win), started: win.started || lose.started, tasks };
+}
+
+// An AI (or another device) may give a focus a new id while keeping its title. A focus in the file
+// whose id isn't here, with the same title as exactly one focus here that the file lacks, is treated
+// as that focus: the file's copy takes the id used here, and links to it are updated.
+const titleKey = s => String(s).trim().toLowerCase();
+function renamedIds(local, incoming) {
+  const inIds = new Set(incoming.focuses.map(f => f.id)), loIds = new Set(local.focuses.map(f => f.id));
+  const loOnly = local.focuses.filter(f => !inIds.has(f.id)), inOnly = incoming.focuses.filter(f => !loIds.has(f.id));
+  const tally = list => list.reduce((m, f) => m.set(titleKey(f.title), (m.get(titleKey(f.title)) || 0) + 1), new Map());
+  const loN = tally(loOnly), inN = tally(inOnly), map = new Map();
+  for (const f of inOnly) {
+    const key = titleKey(f.title);
+    if (inN.get(key) === 1 && loN.get(key) === 1) map.set(f.id, loOnly.find(o => titleKey(o.title) === key).id);
+  }
+  return map;
+}
+function keepIds(local, incoming, renamed) {
+  const map = renamedIds(local, incoming);
+  if (!map.size) return incoming;
+  for (const [from, to] of map) renamed.push({ tree: incoming.name, title: incoming.focuses.find(f => f.id === from).title, from, to });
+  const r = id => map.get(id) ?? id;
+  return { ...incoming, focuses: incoming.focuses.map(f => ({ ...f, id: r(f.id), requires: f.requires.map(r), exclusiveWith: f.exclusiveWith.map(r) })) };
 }
 
 function dropTrees(out, incoming, drop) {
@@ -41,13 +78,17 @@ function dropTrees(out, incoming, drop) {
   out.trees = out.trees.filter(t => keep.has(t.id));
 }
 
-/** Returns { doc, fixes }: the merged document and anything normalize() had to repair. */
+/**
+ * Returns { doc, fixes, renamed }: the merged document, anything normalize() had to repair, and
+ * focuses whose new id in the file was mapped back to the id used here (see keepIds).
+ */
 export function mergeDocs(local, incoming, { dropMissing = false } = {}) {
   const incomingWins = !isOlder(incoming, local) && (incoming.savedAt || '') > (local.savedAt || '');
-  const out = clone(local);
-  for (const it of incoming.trees) {
-    const lt = out.trees.find(t => t.id === it.id);
-    if (!lt) { out.trees.push(clone(it)); continue; }
+  const out = clone(local), renamed = [];
+  for (const it0 of incoming.trees) {
+    const lt = out.trees.find(t => t.id === it0.id);
+    if (!lt) { out.trees.push(clone(it0)); continue; }
+    const it = keepIds(lt, it0, renamed);
     if (incomingWins) { lt.name = it.name; lt.color = it.color; }
     const byId = new Map(lt.focuses.map((f, i) => [f.id, i]));
     for (const inF of it.focuses) {
@@ -58,17 +99,17 @@ export function mergeDocs(local, incoming, { dropMissing = false } = {}) {
     }
   }
   dropTrees(out, incoming, dropMissing);
-  return settle(out);
+  return { ...settle(out), renamed };
 }
 
 export function replaceDocs(local, incoming, { dropMissing = false } = {}) {
-  const out = clone(local);
+  const out = clone(local), renamed = [];
   for (const it of incoming.trees) {
     const i = out.trees.findIndex(t => t.id === it.id);
-    if (i < 0) out.trees.push(clone(it)); else out.trees[i] = clone(it);
+    if (i < 0) out.trees.push(clone(it)); else out.trees[i] = clone(keepIds(out.trees[i], it, renamed));
   }
   dropTrees(out, incoming, dropMissing);
-  return settle(out);
+  return { ...settle(out), renamed };
 }
 
 // Re-run the import checks on the result: a focus added from the file can land on a grid
@@ -83,6 +124,10 @@ function settle(out) {
  * What changes when `before` becomes `after`: lists of { tree, title } plus tick counts.
  * conflicts: exclusive pairs that are both started in `after` but weren't in `before`.
  */
+// Compare focuses by content, not key order (the app and the import checks can order keys differently).
+const canon = v => (Array.isArray(v) ? v.map(canon) : v && typeof v === 'object' ? Object.fromEntries(Object.keys(v).sort().map(k => [k, canon(v[k])])) : v);
+const same = (a, b) => JSON.stringify(canon(a)) === JSON.stringify(canon(b));
+
 export function diffDocs(before, after) {
   const d = { treesAdded: [], treesRemoved: [], added: [], removed: [], changed: [], ticksGained: 0, ticksLost: 0, conflicts: [] };
   const bTrees = new Map(before.trees.map(t => [t.id, t]));
@@ -96,7 +141,7 @@ export function diffDocs(before, after) {
     for (const f of at.focuses) {
       const old = bf.get(f.id);
       if (!old) { d.added.push({ tree: at.name, title: f.title }); continue; }
-      if (JSON.stringify(old) !== JSON.stringify(f)) d.changed.push({ tree: at.name, title: f.title });
+      if (!same(old, f)) d.changed.push({ tree: at.name, title: f.title });
       const was = new Set(old.tasks.filter(k => k.done).map(taskKey)), now = new Set(f.tasks.filter(k => k.done).map(taskKey));
       for (const k of now) if (!was.has(k)) d.ticksGained++;
       for (const k of was) if (!now.has(k)) d.ticksLost++;
@@ -143,6 +188,7 @@ Rules for the file:
 - "exclusiveWith" lists ids that get closed when this focus is started. Put the link on both focuses.
 - "col" and "row" place the focus on a grid. Row 0 is the top, and a focus sits at least one row below everything it requires. Two focuses can't share a spot. Keep each tree at most 7 columns wide so it fits a phone screen; if a tree would grow past about 30 focuses, put the new part in a new tree instead.
 - "due" is optional: a date written as YYYY-MM-DD. Keep existing due dates unless I ask you to change them.
+- A task may have "repeat": "daily" or "weekly" (it unticks itself each day or week) and a "history" of earlier tick times. Keep both as they are.
 - "icon" must be one of: ${ICON_NAMES.join(', ')}.
 - "description" and "reward" are short plain-text lines. "reward" says what finishing the focus brings.
 - To add a whole new tree, add an object to "trees" with a new "id", a "name" and its "focuses".
