@@ -179,6 +179,28 @@ export function resetRepeats(doc, now = new Date(), keep = 400) {
   return n;
 }
 
+/* ---------- home-screen widget ---------- */
+
+/**
+ * What the Android widget shows: up to 8 open focuses, those with a due date first (soonest first),
+ * then the ones in progress, then the rest. The widget redraws while the app is closed, so it gets
+ * dates rather than words, and for a ticked repeating task `from`, when it can be ticked again.
+ */
+export function widgetData(doc, limit = 8) {
+  const rank = x => (nextDue(x.focus) ? 0 : x.st === 'active' ? 1 : 2);
+  const items = openNow(doc).sort((a, b) => rank(a) - rank(b) || (nextDue(a.focus) || '').localeCompare(nextDue(b.focus) || ''));
+  const again = k => {
+    const d = new Date(periodStart(k.repeat, new Date(k.doneAt || Date.now())));
+    d.setDate(d.getDate() + (k.repeat === 'weekly' ? 7 : 1));
+    return d.getTime();
+  };
+  return { items: items.slice(0, limit).map(({ tree, focus: f }) => ({
+    tree: tree.id, treeName: tree.name, color: tree.color, focus: f.id, title: f.title, icon: f.icon,
+    due: nextDue(f) || '', percent: Math.round(taskProgress(f).share * 100),
+    tasks: f.tasks.filter(k => !k.done || (k.repeat && !(k.goal && taskDone(k)))).slice(0, 20).map(k => ({ text: k.text, from: k.done ? again(k) : 0 })),
+  })) };
+}
+
 /* ---------- layout ---------- */
 
 /**

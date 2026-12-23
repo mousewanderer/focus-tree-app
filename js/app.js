@@ -14,7 +14,7 @@ import { PREFS, CHOICES, setPref, applyPrefs } from './prefs.js';
 import { guideView } from './guide.js';
 import { $, modal, closeModal, ask, toast } from './dialogs.js';
 import { native, plugin, LS, lsGet, lsSet } from './device.js';
-import { allowReminders, scheduleReminders, listenReminders, autoBackup } from './android.js';
+import { allowReminders, scheduleReminders, listenReminders, scheduleWidget, listenWidget, pinWidget, autoBackup } from './android.js';
 import { transferUI, checkReminder, initTransfer } from './transfer.js';
 
 const wide = matchMedia('(min-width: 900px)');
@@ -572,7 +572,8 @@ function settingsUI() {
 <div class="row"><button class="btn" id="sTest">Play the completion sound</button></div>
 <h3>Music</h3>${choices('music', 'Music', Object.entries(STATIONS), SND.music)}
 <label class="f"><span>Music volume</span><input type="range" id="sMvol" min="0" max="1" step="0.05" value="${SND.mvol}"></label>
-${native ? `<h3>Due date notifications</h3><p class="hint">What time to notify you on the day a focus is due.</p>${choices('remindHour', 'Notification time', hours, PREFS.remindHour)}` : ''}
+${native ? `<h3>Home-screen widget</h3><p class="hint" id="sWidgetText" role="status">Shows your next open focus and its next task.</p><div class="row"><button class="btn" id="sWidget">Add to home screen</button></div>
+<h3>Due date notifications</h3><p class="hint">What time to notify you on the day a focus is due.</p>${choices('remindHour', 'Notification time', hours, PREFS.remindHour)}` : ''}
 <h3>Remind me to export a backup</h3><p class="hint">Only when something changed since the last export.</p>${choices('backupDays', 'Backup reminder', CHOICES.backupDays, PREFS.backupDays)}
 <h3>Start over</h3><p class="hint">Replaces every tree with the Getting started example.</p>
 <div class="row"><button class="btn warn" id="sReset">Reset all trees</button></div>
@@ -591,6 +592,7 @@ ${native ? `<h3>Due date notifications</h3><p class="hint">What time to notify y
   $('sSfx').onchange = e => { SND.sfx = e.target.checked; saveSound(); sndState(); };
   $('sVol').oninput = e => setVolume(+e.target.value);
   $('sTest').onclick = () => play('complete', true);
+  if ($('sWidget')) $('sWidget').onclick = async () => { if (!await pinWidget()) $('sWidgetText').textContent = 'Your home screen can\u2019t add it from here. Press and hold an empty spot on it, choose Widgets, then Focus tree.'; };
   $('sReset').onclick = resetUI;
 }
 
@@ -661,7 +663,7 @@ async function boot() {
     onMove: moveFocus,
     isEdit: () => ui.edit,
   });
-  subscribe(kind => { if (kind === 'saved') renderSaved(); else if (store.doc) { renderAll(); scheduleReminders(); } });
+  subscribe(kind => { if (kind === 'saved') renderSaved(); else if (store.doc) { renderAll(); scheduleReminders(); scheduleWidget(); } });
   await load();
   if (!store.doc.trees.some(t => t.id === ui.tab)) ui.tab = store.doc.trees[0].id;
   tidyRepeats();
@@ -674,7 +676,9 @@ async function boot() {
     if (store.doc.trees.every(isUntouchedExample)) toast('New here?', 'The guide explains the medals, lines and tasks.', { label: 'Open guide', run: guideUI });
   }
   initMusic();
-  listenReminders((treeId, focusId) => { closeModal(); goTo(treeId, focusId); });
+  const openFrom = (treeId, focusId) => { closeModal(); goTo(treeId, focusId); };
+  listenReminders(openFrom);
+  listenWidget(openFrom);
   scheduleReminders();
   // Due labels count days, so refresh them when the app comes back after a while.
   document.addEventListener('visibilitychange', () => { if (!document.hidden && !quiet) { tidyRepeats(); renderAll(); autoBackup(); } });

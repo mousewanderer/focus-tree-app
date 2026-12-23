@@ -1,8 +1,8 @@
-// The parts only the Android app has: due date notifications and the weekly automatic backup.
+// The parts only the Android app has: due date notifications, the home-screen widget and the weekly automatic backup.
 // In a browser every function here does nothing.
 
 import { store } from './store.js';
-import { isDone, taskDone } from './logic.js';
+import { isDone, taskDone, widgetData } from './logic.js';
 import { PREFS } from './prefs.js';
 import { toast } from './dialogs.js';
 import { native, plugin, LS, lsGet, lsSet, exportText, exportName, DAY } from './device.js';
@@ -64,6 +64,28 @@ export function listenReminders(open) {
     open(tid, fid);
   });
 }
+
+/* ---------- home-screen widget ---------- */
+
+// The widget (android-src/) can't read the page's data, so it gets a short list after every change.
+const widget = () => (native ? plugin('FocusWidget') : null);
+let widgetTimer = 0;
+export function scheduleWidget() {
+  if (!widget() || store.unread) return;
+  clearTimeout(widgetTimer);
+  widgetTimer = setTimeout(sendWidget, 400);
+}
+function sendWidget() {
+  clearTimeout(widgetTimer);
+  widgetTimer = 0;
+  widget().set({ data: JSON.stringify(widgetData(store.doc)) }).catch(e => console.warn('Widget:', e));
+}
+// Going to the home screen right after a tick: send it before the page is paused.
+document.addEventListener('visibilitychange', () => { if (document.hidden && widgetTimer) sendWidget(); });
+/** Tapping the widget opens its focus, also when that tap started the app. */
+export const listenWidget = open => { widget()?.addListener('open', d => open(d.tree, d.focus)); };
+/** Asks Android to put the widget on the home screen. False when the home screen can't be asked. */
+export const pinWidget = async () => { try { return (await widget().pin()).ok; } catch { return false; } };
 
 /* ---------- automatic weekly backup (Android app) ---------- */
 
