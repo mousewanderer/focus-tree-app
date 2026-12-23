@@ -240,7 +240,13 @@ main { position: relative; flex: 1; overflow: hidden; }
 .checks label:has(:disabled) { opacity: .45; }
 /* An existing task: its text gets the full width, the controls sit under it. */
 .trow.task { flex-wrap: wrap; margin-bottom: 12px; }
-.trow.task input { flex: 1 0 100%; }
+.trow.task input { flex: 1 0 calc(100% - 42px); }
+.trow.task input.tdue { flex: 0 1 140px; width: 140px; font-size: 14px; padding: 0 6px; min-height: 44px; background: #14160f; border: 1px solid #4e4b3a; border-radius: 2px; }
+.grip { flex: none; width: 36px; min-height: 44px; display: grid; place-items: center; color: var(--dim); cursor: grab; touch-action: none; }
+.trow.dragging { background: #33362a; box-shadow: 0 0 0 4px #33362a, 0 0 0 5px var(--brass); }
+.trow.dragging .grip { cursor: grabbing; color: var(--brass); }
+.tasks .chip.due { flex: none; margin-left: auto; font-size: 12px; }
+.tasks .chip.due + .rep { margin-left: 0; }
 .trow.task select { width: 100px; }
 .trow.task input.goal { flex: 0 0 76px; width: 76px; }
 .trow.task button[data-act=taskUp] { margin-left: auto; }

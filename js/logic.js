@@ -9,7 +9,7 @@
 // Links resolve within one tree only.
 //
 // Time: a ticked task may carry "doneAt" (when it was ticked) and a focus may carry "due"
-// (YYYY-MM-DD). Stats and due dates are worked out from those, in the device's local time.
+// (YYYY-MM-DD), and so may a one-off task. Stats and due dates are worked out from those, in the device's local time.
 // A task with "repeat" unticks itself each day or week (resetRepeats); its old tick times
 // move to "history" so the stats still count them.
 
@@ -80,10 +80,21 @@ export function completedAt(f) {
   return best;
 }
 
-/** How far off a focus's due date is, in days. level: over | today | soon (within 3 days) | later. Null without a date or once done. */
+/** How far off a focus's next due date (its own or a task's) is, in days. level: over | today | soon (within 3 days) | later. Null without a date or once done. */
 export function dueInfo(f, now = new Date()) {
-  if (!f.due || isDone(f)) return null;
-  const days = dayNum(f.due) - dayNum(dayKey(now));
+  const due = nextDue(f);
+  return due ? daysTo(due, now) : null;
+}
+/** The same for one task; null once it's finished. */
+export const taskDue = (k, now = new Date()) => (k.due && !taskDone(k) ? daysTo(k.due, now) : null);
+
+/** The date that matters next: the focus's own, or its earliest unfinished task's. Null once the focus is done. */
+export function nextDue(f) {
+  if (isDone(f)) return null;
+  return [f.due, ...f.tasks.filter(k => !taskDone(k)).map(k => k.due)].filter(Boolean).sort()[0] || null;
+}
+function daysTo(day, now) {
+  const days = dayNum(day) - dayNum(dayKey(now));
   return { days, level: days < 0 ? 'over' : days === 0 ? 'today' : days <= 3 ? 'soon' : 'later' };
 }
 

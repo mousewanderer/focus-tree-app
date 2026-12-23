@@ -214,6 +214,9 @@ export function normalize(input, { breakLoops = false } = {}) {
             if (out.repeat && Number.isInteger(k.goal) && k.goal >= 2 && k.goal <= GOAL_MAX) out.goal = k.goal;
             else fixes.push(`${where}, the task "${out.text}" in "${title}" had a goal that can't be used (it needs "repeat" and a whole number from 2 to ${GOAL_MAX}); it was dropped.`);
           }
+          const kd = str(k?.due).trim();
+          if (kd && isDay(kd) && !out.repeat) out.due = kd;
+          else if (kd) fixes.push(`${where}, the task "${out.text}" in "${title}" had a due date that can't be used ("${kd}"${out.repeat ? ', on a repeating task' : ''}); it was dropped.`);
           const history = Array.isArray(k.history) ? k.history.filter(isTime).sort((a, b) => Date.parse(a) - Date.parse(b)).slice(-HISTORY) : [];
           if (history.length) out.history = history;
           return out;

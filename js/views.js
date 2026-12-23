@@ -3,7 +3,7 @@
 // app.js delegates events by data-act / data-task / data-f attributes on the markup below.
 
 import { badge, iconSvg, ICON_NAMES } from './icons.js';
-import { byId, status, isDone, progress, openNow, LABEL, completedAt, dueInfo, dueText, dependents, taskProgress, goalCount } from './logic.js';
+import { byId, status, isDone, progress, openNow, LABEL, completedAt, dueInfo, dueText, dependents, taskProgress, goalCount, taskDue, nextDue } from './logic.js';
 
 const REPEAT_LABEL = { daily: 'Daily', weekly: 'Weekly' };
 import { PALETTE, GOAL_MAX } from './format.js';
@@ -21,7 +21,11 @@ const fmtLong = s => asDate(s).toLocaleDateString(undefined, { weekday: 'short',
 
 function dueChip(f) {
   const d = dueInfo(f);
-  return d ? ` <span class="chip due ${d.level}" title="${esc(fmtLong(f.due))}">${dueText(d)}</span>` : '';
+  return d ? ` <span class="chip due ${d.level}" title="${esc(fmtLong(nextDue(f)))}">${dueText(d)}</span>` : '';
+}
+function taskDueChip(k) {
+  const d = taskDue(k);
+  return d ? `<small class="chip due ${d.level}" title="${esc(fmtLong(k.due))}">${d.level === 'later' ? esc(fmtDay(k.due)) : dueText(d)}</small>` : '';
 }
 // The due date field, in the sheet and in the edit form. Completed focuses show when they were done instead.
 function dueField(f) {
@@ -31,7 +35,7 @@ function dueField(f) {
 
 function taskList(f, off, attrs = '') {
   if (!f.tasks.length) return '<p class="hint">No tasks yet. Use Edit to add some.</p>';
-  return `<ul class="tasks${off ? ' off' : ''}">${f.tasks.map((k, i) => `<li><label class="${k.done ? 'dn' : ''}"><input type="checkbox" data-task="${i}"${attrs} ${k.done ? 'checked' : ''} ${off ? 'disabled' : ''}><span>${esc(k.text)}</span>${k.repeat ? `<small class="rep">${REPEAT_LABEL[k.repeat]}${k.goal ? ` ${Math.min(goalCount(k), k.goal)}/${k.goal}` : ''}</small>` : ''}</label></li>`).join('')}</ul>`;
+  return `<ul class="tasks${off ? ' off' : ''}">${f.tasks.map((k, i) => `<li><label class="${k.done ? 'dn' : ''}"><input type="checkbox" data-task="${i}"${attrs} ${k.done ? 'checked' : ''} ${off ? 'disabled' : ''}><span>${esc(k.text)}</span>${taskDueChip(k)}${k.repeat ? `<small class="rep">${REPEAT_LABEL[k.repeat]}${k.goal ? ` ${Math.min(goalCount(k), k.goal)}/${k.goal}` : ''}</small>` : ''}</label></li>`).join('')}</ul>`;
 }
 
 /** Detail of one focus: what the sheet shows when a focus is tapped. */
@@ -68,14 +72,14 @@ function card({ tree, focus: f, st }, showTree) {
 ${st === 'active' ? bar(share, 1, st) : ''}${taskList(f, false, ref)}</article>`;
 }
 
-/** The Open now view: every available or in-progress focus, tasks inline. Ones with a due date come first, soonest first. */
+/** The Open now view: every available or in-progress focus, tasks inline. Ones with a due date, their own or a task's, come first, soonest first. */
 export function openList(doc) {
   const items = openNow(doc);
   if (!items.length) return '<div class="empty"><h2>Nothing open</h2><p class="hint">Every focus is either done or waiting on another. Switch to the tree to see what comes next.</p></div>';
-  const dated = items.filter(x => x.focus.due).sort((a, b) => a.focus.due.localeCompare(b.focus.due));
+  const dated = items.filter(x => nextDue(x.focus)).sort((a, b) => nextDue(a.focus).localeCompare(nextDue(b.focus)));
   let html = dated.length ? '<h3 class="group">Due dates</h3>' + dated.map(x => card(x, true)).join('') : '', last = null;
   for (const x of items) {
-    if (x.focus.due) continue;
+    if (nextDue(x.focus)) continue;
     if (x.tree !== last) { html += `<h3 class="group">${esc(x.tree.name)}</h3>`; last = x.tree; }
     html += card(x);
   }
@@ -104,9 +108,9 @@ export function editFocus(tree, f) {
 <label class="f"><span>Description</span><textarea data-f="description">${esc(f.description)}</textarea></label>
 <label class="f"><span>On completion</span><textarea data-f="reward">${esc(f.reward)}</textarea></label>
 ${dueField(f)}
-<div class="f"><span>Tasks</span>${f.tasks.map((k, i) => `<div class="trow task"><input type="text" data-tt="${i}" value="${esc(k.text)}" aria-label="Task ${i + 1}"><select data-rep="${i}" aria-label="How often task ${i + 1} repeats"><option value="">Once</option>${Object.entries(REPEAT_LABEL).map(([v, l]) => `<option value="${v}"${k.repeat === v ? ' selected' : ''}>${l}</option>`).join('')}</select>${k.repeat ? `<input type="number" class="goal" data-goal="${i}" min="2" max="${GOAL_MAX}" inputmode="numeric" placeholder="Goal" value="${k.goal || ''}" aria-label="Goal for task ${i + 1}: how many ${k.repeat === 'daily' ? 'days' : 'weeks'}">` : ''}<button data-act="taskUp" data-i="${i}" aria-label="Move up">↑</button><button data-act="taskDel" data-i="${i}" aria-label="Delete task">×</button></div>`).join('')}
+<div class="f"><span>Tasks</span>${f.tasks.map((k, i) => `<div class="trow task"><span class="grip" data-grip aria-hidden="true" title="Drag to reorder"><svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor"><path d="M5 7h14v2H5zM5 11h14v2H5zM5 15h14v2H5z"/></svg></span><input type="text" data-tt="${i}" value="${esc(k.text)}" aria-label="Task ${i + 1}"><select data-rep="${i}" aria-label="How often task ${i + 1} repeats"><option value="">Once</option>${Object.entries(REPEAT_LABEL).map(([v, l]) => `<option value="${v}"${k.repeat === v ? ' selected' : ''}>${l}</option>`).join('')}</select>${k.repeat ? `<input type="number" class="goal" data-goal="${i}" min="2" max="${GOAL_MAX}" inputmode="numeric" placeholder="Goal" value="${k.goal || ''}" aria-label="Goal for task ${i + 1}: how many ${k.repeat === 'daily' ? 'days' : 'weeks'}">` : `<input type="date" class="tdue" data-tdue="${i}" value="${k.due || ''}" aria-label="Due date for task ${i + 1}">`}<button data-act="taskUp" data-i="${i}" aria-label="Move up">↑</button><button data-act="taskDel" data-i="${i}" aria-label="Delete task">×</button></div>`).join('')}
 <div class="trow"><input type="text" id="newTask" placeholder="New task" enterkeyhint="done"><button data-act="taskAdd" aria-label="Add task">+</button></div>
-<p class="hint">A daily or weekly task unticks itself when a new day or week starts. Give it a goal, such as 14, and it counts as finished after 14 days or weeks. Without a goal, one tick is enough to finish it.</p></div>
+<p class="hint">Drag the handle to reorder. The date is when a task is due.</p><p class="hint">A daily or weekly task unticks itself when a new day or week starts. Give it a goal, such as 14, and it counts as finished after 14 days or weeks. Without a goal, one tick is enough to finish it.</p></div>
 <div class="f"><span>Icon</span><div class="icons">${ICON_NAMES.map(k => `<button data-act="icon" data-ic="${k}" aria-label="${k}" aria-pressed="${f.icon === k}">${iconSvg(k)}</button>`).join('')}</div></div>
 <div class="f"><span>Requires</span>${checks('req', f.requires, below)}${below.size ? '<p class="hint">Greyed-out focuses already depend on this one.</p>' : ''}
 <label class="sw"><input type="checkbox" data-f="requireAny" ${f.requireAny ? 'checked' : ''}>Any one is enough (dashed line)</label></div>
