@@ -11,7 +11,7 @@ export const VERSION = 1;
 /** How often a task can repeat. A repeating task unticks itself at the start of each day or week. */
 export const REPEATS = ['daily', 'weekly'];
 export const PALETTE = ['#6e2626', '#5d4d1d', '#2e4450', '#2b3564', '#4a2b55', '#5a3a20', '#3a3f45'];
-const PROTOTYPE_VERSION = 6;
+const PROTOTYPE_VERSION = 7;
 
 /* ---------- prototype <-> focustree ---------- */
 
