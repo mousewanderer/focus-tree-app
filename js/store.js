@@ -14,7 +14,8 @@ const listeners = new Set();
 let lastKey = '', lastAt = 0, saveTimer = null;
 
 export const subscribe = fn => listeners.add(fn);
-// kind: 'doc' when the document changed, 'saved' when only the save status changed.
+// kind: 'doc' when the document changed, 'reload' when another tab's version took its place,
+// 'saved' when only the save status changed.
 const emit = (kind = 'doc') => listeners.forEach(fn => fn(kind));
 
 /* ---------- IndexedDB, with localStorage as a fallback ---------- */
@@ -44,6 +45,7 @@ async function idbPut(key, value) {
     tx.objectStore(STORE).put(value, key);
     tx.oncomplete = () => resolve();
     tx.onerror = () => reject(tx.error);
+    tx.onabort = () => reject(tx.error); // out of space: the browser may only abort, with no error event
   });
 }
 
@@ -129,7 +131,7 @@ if (tabs) tabs.onmessage = async () => {
   store.doc = doc;
   store.undo.length = 0;
   lastKey = '';
-  emit();
+  emit('reload');
 };
 
 /* ---------- changes and undo ---------- */

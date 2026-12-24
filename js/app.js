@@ -12,7 +12,7 @@ import { STATIONS, setStation, initMusic } from './music.js';
 import { ICON_SOURCES } from './icons.js';
 import { PREFS, CHOICES, setPref, applyPrefs } from './prefs.js';
 import { guideView } from './guide.js';
-import { $, modal, closeModal, ask, toast } from './dialogs.js';
+import { $, modal, closeModal, closeAsk, ask, toast } from './dialogs.js';
 import { native, plugin, LS, lsGet, lsSet } from './device.js';
 import { allowReminders, scheduleReminders, listenReminders, scheduleWidget, listenWidget, listenTicks, collectTicks, pinWidget, autoBackup } from './android.js';
 import { transferUI, checkReminder, initTransfer } from './transfer.js';
@@ -27,7 +27,7 @@ try { const s = JSON.parse(localStorage.getItem(UI_KEY) || '{}'); ui.tab = s.tab
 const saveUi = () => { try { localStorage.setItem(UI_KEY, JSON.stringify({ tab: ui.tab, view: ui.view })); } catch { /* ignore */ } };
 
 const views = new Map(); // tree id -> pan/zoom, kept while the app is open
-let pz, quiet = false, installPrompt = null;
+let pz, quiet = false, installPrompt = null, sheetKey = '';
 
 const tree = () => store.doc.trees.find(t => t.id === ui.tab) || store.doc.trees[0];
 const focus = () => (ui.sel ? byId(tree()).get(ui.sel) || null : null);
@@ -82,7 +82,11 @@ function sheetHtml() {
 
 function renderSheet() {
   const html = sheetHtml(), sheet = $('sheet');
+  // A task being typed stays in its box while the same focus is redrawn.
+  const key = tree().id + '/' + ui.sel, typed = sheetKey === key && $('newTask')?.value, had = typed && document.activeElement === $('newTask');
+  sheetKey = key;
   $('sheetBody').innerHTML = html;
+  if (typed && $('newTask')) { $('newTask').value = typed; if (had) $('newTask').focus({ preventScroll: true }); }
   sheet.classList.toggle('open', !!html);
   if (!html) setTall(false);
   $('main').classList.toggle('with-sheet', !!html);
@@ -283,8 +287,8 @@ function tidyTree(t) {
   if (t.focuses.every(f => f.col === spots.get(f.id)[0] && f.row === spots.get(f.id)[1])) return toast('Already tidy', 'Every focus is in place.');
   mutate(() => t.focuses.forEach(f => { [f.col, f.row] = spots.get(f.id); }));
   pz.fit();
-  const depth = store.undo.length;
-  toast('Layout tidied', '', { label: 'Undo', run: () => { if (store.undo.length === depth && undo()) pz.fit(); else toast('Not undone', 'Something else changed since. Use the undo arrow at the top.'); } });
+  const last = store.undo.at(-1);
+  toast('Layout tidied', '', { label: 'Undo', run: () => { if (store.undo.at(-1) === last && undo()) pz.fit(); else toast('Not undone', 'Something else changed since. Use the undo arrow at the top.'); } });
 }
 
 function setPos(t, f, col, row) {
@@ -386,6 +390,7 @@ sheet.addEventListener('click', e => {
   if (a === 'taskAdd') {
     const v = $('newTask').value.trim();
     if (!v) return;
+    $('newTask').value = '';
     mutate(() => f.tasks.push({ text: v, done: false }));
     setTimeout(() => $('newTask')?.focus(), 0);
     return;
@@ -402,16 +407,33 @@ sheet.addEventListener('click', e => {
   }
 });
 
+// Typing a date with the keyboard sends a change after every digit, so 2027 passes through the years 2, 20
+// and 202. Those are ignored, and the sheet isn't redrawn until the box is left, or the typing would be cut off.
+let dateKeys = false;
+const isDate = el => el.type === 'date';
+sheet.addEventListener('keydown', e => { if (isDate(e.target) && !['Tab', 'Shift', 'Escape'].includes(e.key)) dateKeys = true; });
+sheet.addEventListener('focusout', e => {
+  if (!dateKeys || !isDate(e.target)) return;
+  dateKeys = false;
+  setTimeout(() => { if (!sheet.contains(document.activeElement)) renderSheet(); }, 250); // after the tap that left the box
+});
+function dateChange(el, set) {
+  if (el.value && el.value < '1900') return;
+  quiet = dateKeys;
+  try { set(el.value); } finally { quiet = false; }
+}
+
 sheet.addEventListener('change', e => {
   const el = e.target, t = tree(), m = byId(t), f = focus();
   if (!f) return;
   if (el.dataset.task !== undefined) return toggleTask(t, f, +el.dataset.task);
-  if (el.dataset.due !== undefined) return setDue(f, el.value);
+  if (el.dataset.due !== undefined) return dateChange(el, v => setDue(f, v));
   if (el.dataset.rep !== undefined) return mutate(() => { const k = f.tasks[+el.dataset.rep]; if (el.value) { k.repeat = el.value; delete k.due; } else { delete k.repeat; delete k.goal; } });
   if (el.dataset.tdue !== undefined) {
-    mutate(() => { const k = f.tasks[+el.dataset.tdue]; if (el.value) k.due = el.value; else delete k.due; });
-    if (el.value) allowReminders();
-    return;
+    return dateChange(el, v => {
+      mutate(() => { const k = f.tasks[+el.dataset.tdue]; if (v) k.due = v; else delete k.due; });
+      if (v) allowReminders();
+    });
   }
   if (el.dataset.goal !== undefined) return mutate(() => { const k = f.tasks[+el.dataset.goal], n = Math.min(GOAL_MAX, Math.round(+el.value)); if (n >= 2) k.goal = n; else delete k.goal; });
   if (el.dataset.req) { const id = el.dataset.req; if (el.checked && dependents(t, f.id).has(id)) { renderAll(); return; } return mutate(() => { f.requires = el.checked ? [...f.requires, id] : f.requires.filter(x => x !== id); }); }
@@ -685,7 +707,7 @@ document.addEventListener('keydown', e => {
   const typing = /INPUT|TEXTAREA|SELECT/.test(document.activeElement?.tagName);
   if (e.key === '?' && !typing && !$('modal').classList.contains('on')) { e.preventDefault(); guideUI(); return; }
   if ((e.key === '/' && !typing && !$('modal').classList.contains('on')) || ((e.ctrlKey || e.metaKey) && e.key === 'k')) { e.preventDefault(); searchUI(); return; }
-  if ((e.ctrlKey || e.metaKey) && e.key === 'z' && !/INPUT|TEXTAREA/.test(document.activeElement?.tagName)) { e.preventDefault(); $('undoBtn').click(); }
+  if ((e.ctrlKey || e.metaKey) && e.key === 'z' && !$('modal').classList.contains('on') && !/INPUT|TEXTAREA/.test(document.activeElement?.tagName)) { e.preventDefault(); $('undoBtn').click(); }
 });
 document.addEventListener('click', e => { if (e.target.closest('.btn,.ib,.icons button,.mini,.trow button,.swatches button')) play('click'); });
 
@@ -707,7 +729,7 @@ async function boot() {
     onMove: moveFocus,
     isEdit: () => ui.edit,
   });
-  subscribe(kind => { if (kind === 'saved') renderSaved(); else if (store.doc) { renderAll(); scheduleReminders(); scheduleWidget(); } });
+  subscribe(kind => { if (kind === 'saved') renderSaved(); else if (store.doc) { if (kind === 'reload') closeAsk(); renderAll(); scheduleReminders(); scheduleWidget(); } });
   await load();
   if (!store.doc.trees.some(t => t.id === ui.tab)) ui.tab = store.doc.trees[0].id;
   tidyRepeats();

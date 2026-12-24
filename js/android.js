@@ -78,7 +78,7 @@ export function scheduleWidget() {
 function sendWidget() {
   clearTimeout(widgetTimer);
   widgetTimer = 0;
-  widget().set({ data: JSON.stringify(widgetData(store.doc)) }).catch(e => console.warn('Widget:', e));
+  return widget().set({ data: JSON.stringify(widgetData(store.doc)) }).catch(e => console.warn('Widget:', e));
 }
 // Going to the home screen right after a tick: send it before the page is paused.
 document.addEventListener('visibilitychange', () => { if (document.hidden && widgetTimer) sendWidget(); });
@@ -100,6 +100,8 @@ async function collect(report) {
     await flush();
     if (!store.saved.startsWith('Saved')) return; // kept on the widget for the next try
   }
+  // The new list goes first: without it the widget would show the task unticked again for a moment.
+  await sendWidget();
   await widget().taken({ ids: ticks.map(t => t.id) });
   report(r);
 }

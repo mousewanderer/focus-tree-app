@@ -115,14 +115,15 @@ function previewUI(incoming, fixes, text) {
     }));
     if ($('impDrop')) $('impDrop').onchange = e => { drop = e.target.checked; render(); };
     $('impBack').onclick = () => transferUI(text);
-    const apply = (result, label) => {
+    // Worked out again from the trees as they are now: another tab or the widget may have changed them since the preview.
+    const apply = (combine, label) => {
       closeModal();
-      replaceDoc(result.doc);
+      replaceDoc(combine(store.doc, incoming, opts).doc);
       page.onReplaced();
       toast(label, 'Undo brings back what was here before.');
     };
-    $('impMerge').onclick = () => apply(merged, 'Merged');
-    $('impReplace').onclick = () => apply(replaced, 'Replaced');
+    $('impMerge').onclick = () => apply(mergeDocs, 'Merged');
+    $('impReplace').onclick = () => apply(replaceDocs, 'Replaced');
   };
   render();
 }

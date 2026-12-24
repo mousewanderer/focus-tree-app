@@ -11,10 +11,11 @@ export const VERSION = 1;
 /** How often a task can repeat. A repeating task unticks itself at the start of each day or week. */
 export const REPEATS = ['daily', 'weekly'];
 export const PALETTE = ['#6e2626', '#5d4d1d', '#2e4450', '#2b3564', '#4a2b55', '#5a3a20', '#3a3f45'];
-const PROTOTYPE_VERSION = 7;
+const PROTOTYPE_VERSION = 26;
 
 /* ---------- prototype <-> focustree ---------- */
 
+const list = v => (Array.isArray(v) ? v : []);
 export function fromPrototype(p) {
   return {
     format: FORMAT,
@@ -23,19 +24,19 @@ export function fromPrototype(p) {
       id: t.id,
       name: t.name,
       color: t.c,
-      focuses: t.nodes.map(n => ({
+      focuses: t.nodes.map(n => n && ({
         id: n.id,
         title: n.t,
         icon: n.ic,
         col: n.x,
         row: n.y,
-        requires: [...n.req],
+        requires: [...list(n.req)],
         requireAny: !!n.any,
-        exclusiveWith: [...n.ex],
+        exclusiveWith: [...list(n.ex)],
         started: n.st === 'on',
         description: n.d ?? '',
         reward: n.r ?? '',
-        tasks: n.tasks.map(k => ({ text: k.t, done: !!k.done })),
+        tasks: list(n.tasks).map(k => ({ text: k?.t, done: !!k?.done })),
       })),
     })),
   };
@@ -163,7 +164,8 @@ export function isDay(s) {
   const [y, m, d] = s.split('-').map(Number), t = new Date(Date.UTC(y, m - 1, d));
   return t.getUTCFullYear() === y && t.getUTCMonth() === m - 1 && t.getUTCDate() === d;
 }
-const idList = v => (Array.isArray(v) ? v.filter(x => typeof x === 'string' && x) : []);
+// Read the way a focus's own id is read (as text, trimmed), so a link and its focus still match.
+const idList = v => list(v).filter(x => typeof x === 'string' || typeof x === 'number').map(x => String(x).trim()).filter(Boolean);
 
 /**
  * Accepts a focustree or prototype object and returns a clean focustree document.
@@ -203,7 +205,7 @@ export function normalize(input, { breakLoops = false } = {}) {
       seen.set(id, title);
       let icon = str(f.icon) || DEFAULT_ICON;
       if (!ICON_NAMES.includes(icon)) { fixes.push(`${where}, "${title}" used the unknown icon "${icon}"; it now uses a star.`); icon = DEFAULT_ICON; }
-      const tasks = (Array.isArray(f.tasks) ? f.tasks : [])
+      const tasks = list(f.tasks).filter(k => k !== null && k !== undefined)
         .map(k => {
           if (typeof k === 'string') return { text: k, done: false };
           const out = { text: str(k?.text), done: !!k?.done };

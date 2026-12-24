@@ -15,6 +15,9 @@ import { normalize, HISTORY } from './format.js';
 
 const clone = o => JSON.parse(JSON.stringify(o));
 const taskKey = t => t.text.trim().toLowerCase();
+/** Each task's key: its text, plus a number when an earlier task in the focus has the same text. */
+const taskKeys = tasks => { const n = new Map(); return tasks.map(t => { const k = taskKey(t), i = n.get(k) || 0; n.set(k, i + 1); return i ? `${k}\n${i}` : k; }); };
+const doneKeys = tasks => { const keys = taskKeys(tasks); return new Set(keys.filter((_, i) => tasks[i].done)); };
 
 /** True when the incoming file's last change is older than this device's. */
 export const isOlder = (incoming, local) => !!(incoming.savedAt && local.savedAt && incoming.savedAt < local.savedAt);
@@ -38,17 +41,18 @@ function tick(k, done, at, history) {
 }
 
 function mergeFocus(win, lose) {
-  const other = new Map(lose.tasks.map(k => [taskKey(k), k]));
-  const tasks = win.tasks.map(k => {
-    const o = other.get(taskKey(k)), a = k.done ? k.doneAt : '', b = o?.done ? o.doneAt : '';
+  const winKeys = taskKeys(win.tasks), loseKeys = taskKeys(lose.tasks);
+  const other = new Map(lose.tasks.map((k, i) => [loseKeys[i], k]));
+  const tasks = win.tasks.map((k, i) => {
+    const o = other.get(winKeys[i]), a = k.done ? k.doneAt : '', b = o?.done ? o.doneAt : '';
     const done = k.done || !!o?.done;
     if (!k.repeat) return tick(k, done, earlier(a, b), o?.history);
     const at = later(a, b);
     return tick(k, done, at, [...(o?.history || []), a !== at ? a : '', b !== at ? b : '']);
   });
   // A task ticked on the other side survives even if this side renamed or removed it.
-  const have = new Set(tasks.map(taskKey));
-  for (const k of lose.tasks) if (k.done && !have.has(taskKey(k))) tasks.push(tick(k, true, k.doneAt));
+  const have = new Set(winKeys);
+  lose.tasks.forEach((k, i) => { if (k.done && !have.has(loseKeys[i])) tasks.push(tick(k, true, k.doneAt)); });
   return { ...clone(win), started: win.started || lose.started, tasks };
 }
 
@@ -145,7 +149,7 @@ export function diffDocs(before, after) {
       const old = bf.get(f.id);
       if (!old) { d.added.push({ tree: at.name, title: f.title }); continue; }
       if (!same(old, f)) d.changed.push({ tree: at.name, title: f.title });
-      const was = new Set(old.tasks.filter(k => k.done).map(taskKey)), now = new Set(f.tasks.filter(k => k.done).map(taskKey));
+      const was = doneKeys(old.tasks), now = doneKeys(f.tasks);
       for (const k of now) if (!was.has(k)) d.ticksGained++;
       for (const k of was) if (!now.has(k)) d.ticksLost++;
     }
