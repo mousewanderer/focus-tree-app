@@ -157,6 +157,7 @@ function jsonErrorOffset(s) {
 const str = v => (typeof v === 'string' ? v : v == null ? '' : String(v));
 const isTime = v => typeof v === 'string' && !Number.isNaN(Date.parse(v));
 export const HISTORY = 400; // earlier tick times kept per repeating task; more than GOAL_MAX, so a goal can always be reached
+export const SESSIONS = 1000; // timer sessions kept per focus
 export const GOAL_MAX = 365; // a repeating task's goal: 2 to this many days or weeks
 /** True for a real calendar date written YYYY-MM-DD, the form a focus's "due" uses. */
 export function isDay(s) {
@@ -165,6 +166,12 @@ export function isDay(s) {
   return t.getUTCFullYear() === y && t.getUTCMonth() === m - 1 && t.getUTCDate() === d;
 }
 // Read the way a focus's own id is read (as text, trimmed), so a link and its focus still match.
+/** Timer sessions that can be used: a start time and 1 to 600 whole minutes, one per start time, oldest first. */
+export function cleanSessions(v) {
+  const m = new Map();
+  for (const s of list(v)) if (s && isTime(s.at) && Number.isInteger(s.min) && s.min >= 1 && s.min <= 600) m.set(s.at, Math.max(s.min, m.get(s.at) || 0));
+  return [...m].map(([at, min]) => ({ at, min })).sort((a, b) => Date.parse(a.at) - Date.parse(b.at)).slice(-SESSIONS);
+}
 const idList = v => list(v).filter(x => typeof x === 'string' || typeof x === 'number').map(x => String(x).trim()).filter(Boolean);
 
 /**
@@ -228,6 +235,7 @@ export function normalize(input, { breakLoops = false } = {}) {
       const due = str(f.due).trim();
       if (due && !isDay(due)) fixes.push(`${where}, "${title}" had a due date that isn't a date ("${due}"); it was dropped.`);
       if (!tasks.length) fixes.push(`${where}, "${title}" has no tasks, so it can't be completed until one is added.`);
+      const sessions = cleanSessions(f.sessions);
       tree.focuses.push({
         id, title, icon,
         col: Number.isInteger(f.col) && f.col >= 0 ? f.col : null,
@@ -239,6 +247,7 @@ export function normalize(input, { breakLoops = false } = {}) {
         description: str(f.description),
         reward: str(f.reward),
         tasks,
+        ...(sessions.length ? { sessions } : {}),
         ...(isDay(due) ? { due } : {}), // last, where the app adds it, so key order matches
       });
     }

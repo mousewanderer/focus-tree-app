@@ -11,7 +11,7 @@
 //   replace: each tree in the file becomes exactly the file's version.
 
 import { ICON_NAMES } from './icons.js';
-import { normalize, HISTORY } from './format.js';
+import { normalize, cleanSessions, HISTORY } from './format.js';
 
 const clone = o => JSON.parse(JSON.stringify(o));
 const taskKey = t => t.text.trim().toLowerCase();
@@ -53,7 +53,9 @@ function mergeFocus(win, lose) {
   // A task ticked on the other side survives even if this side renamed or removed it.
   const have = new Set(winKeys);
   lose.tasks.forEach((k, i) => { if (k.done && !have.has(loseKeys[i])) tasks.push(tick(k, true, k.doneAt)); });
-  return { ...clone(win), started: win.started || lose.started, tasks };
+  // Timer minutes from both sides add up; the same session on both counts once.
+  const sessions = cleanSessions([...(win.sessions || []), ...(lose.sessions || [])]);
+  return { ...clone(win), started: win.started || lose.started, tasks, ...(sessions.length ? { sessions } : {}) };
 }
 
 // An AI (or another device) may give a focus a new id while keeping its title. A focus in the file
@@ -195,7 +197,7 @@ Rules for the file:
 - "exclusiveWith" lists ids that get closed when this focus is started. Put the link on both focuses.
 - "col" and "row" place the focus on a grid. Row 0 is the top, and a focus sits at least one row below everything it requires. Two focuses can't share a spot. Keep each tree at most 7 columns wide so it fits a phone screen; if a tree would grow past about 30 focuses, put the new part in a new tree instead.
 - "due" is optional, on a focus or on a task without "repeat": a date written as YYYY-MM-DD. Keep existing due dates unless I ask you to change them.
-- A task may have "repeat": "daily" or "weekly" (it unticks itself each day or week) a "goal" (a whole number from 2 to 365: the days or weeks to tick it before it counts as finished; only with "repeat") and a "history" of earlier tick times. Keep all three as they are unless I ask for a habit, and never write "history" yourself. Keep a task's "today" as it is too.
+- A task may have "repeat": "daily" or "weekly" (it unticks itself each day or week) a "goal" (a whole number from 2 to 365: the days or weeks to tick it before it counts as finished; only with "repeat") and a "history" of earlier tick times. Keep all three as they are unless I ask for a habit, and never write "history" yourself. Keep a task's "today" and a focus's "sessions" (time spent) as they are too, and never write them yourself.
 - "icon" must be one of: ${ICON_NAMES.join(', ')}.
 - "description" and "reward" are short plain-text lines. "reward" says what finishing the focus brings.
 - To add a whole new tree, add an object to "trees" with a new "id", a "name" and its "focuses".

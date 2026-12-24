@@ -321,6 +321,10 @@ main { position: relative; flex: 1; overflow: hidden; }
 .reminder { display: flex; align-items: center; gap: 8px; padding: 8px 10px; background: linear-gradient(#332b16, #241e10); box-shadow: inset 0 2px 0 var(--brass); font-size: 15px; }
 .reminder span { flex: 1; }
 .reminder .btn { min-height: 38px; padding: 0 12px; }
+/* the running grind timer */
+.timer { box-shadow: inset 0 2px 0 var(--verd); background: linear-gradient(#1f2b27, #161d1a); }
+.timer b { font: 500 22px var(--head); min-width: 62px; font-variant-numeric: tabular-nums; color: #dcebe3; }
+.timer .link { flex: 1; min-width: 0; min-height: 38px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 /* music stations: one row of toggles */
 .stations { display: grid; grid-template-columns: repeat(auto-fit, minmax(110px, 1fr)); gap: 6px; margin: 4px 0 12px; }
@@ -461,6 +465,15 @@ body.calm *, body.calm *::before, body.calm *::after { animation: none !importan
 .sun:focus-visible { outline-offset: -4px; }
 .pick .link.crumb { min-height: 32px; margin: 0 0 4px 6px; text-align: left; }
 .pick-h .crumb { font-weight: 400; }
+/* Daily quests: the metal on the top edge shows the kind */
+.quest { display: flex; align-items: center; gap: 10px; padding: 10px; box-shadow: inset 0 2px 0 var(--brass), inset 0 0 0 1px #33362b; }
+.quest.easy { box-shadow: inset 0 2px 0 var(--verd), inset 0 0 0 1px #33362b; }
+.quest.due, .quest.stuck { box-shadow: inset 0 2px 0 var(--red), inset 0 0 0 1px #33362b; }
+.quest .grow { min-width: 0; }
+.quest b { display: block; font: 500 18px/1.25 var(--head); margin: 6px 0 0; overflow-wrap: anywhere; }
+.quest .link.crumb { min-height: 32px; margin: 0; text-align: left; }
+.quest .hint { display: block; margin: 0; }
+.quest .btn { flex: none; }
 .acts.stick { position: sticky; bottom: 0; padding: 10px 0; background: #1d2019; }
 .checks label > span { overflow-wrap: anywhere; }
 .checks .chip.due { flex: none; margin-left: auto; font-size: 12px; }

@@ -3,7 +3,7 @@
 // app.js delegates events by data-act / data-task / data-f attributes on the markup below.
 
 import { badge, iconSvg, ICON_NAMES } from './icons.js';
-import { byId, status, isDone, progress, openNow, LABEL, completedAt, dueInfo, dueText, dependents, taskProgress, goalCount, taskDue, nextDue, taskDone, todayList, TODAY_MAX } from './logic.js';
+import { byId, status, isDone, progress, openNow, LABEL, completedAt, dueInfo, dueText, dependents, taskProgress, goalCount, taskDue, nextDue, taskDone, todayList, quests, xp, levelOf, minutesOf, timeText, XP_TICK, XP_FOCUS, XP_TIME, TODAY_MAX } from './logic.js';
 
 const REPEAT_LABEL = { daily: 'Daily', weekly: 'Weekly' };
 import { PALETTE, GOAL_MAX } from './format.js';
@@ -39,6 +39,13 @@ function taskList(f, off, attrs = '') {
   return `<ul class="tasks${off ? ' off' : ''}">${f.tasks.map((k, i) => `<li><label class="${k.done ? 'dn' : ''}"><input type="checkbox" data-task="${i}"${attrs} ${k.done ? 'checked' : ''} ${off ? 'disabled' : ''}><span>${esc(k.text)}</span>${taskDueChip(k)}${k.repeat ? `<small class="rep">${REPEAT_LABEL[k.repeat]}${k.goal ? ` ${Math.min(goalCount(k), k.goal)}/${k.goal}` : ''}</small>` : ''}</label>${off || k.done || taskDone(k) ? '' : `<button class="sun" data-act="today" data-i="${i}"${attrs} aria-pressed="${!!k.today}" aria-label="On today\u2019s list: ${esc(k.text)}" title="${k.today ? 'Take off today\u2019s list' : 'Put on today\u2019s list'}">${SUN}</button>`}</li>`).join('')}</ul>`;
 }
 
+// The grind timer: lengths to start, and the time spent so far.
+function timerField(f, st) {
+  const spent = minutesOf(f), open = st === 'avail' || st === 'active';
+  if (!open && !spent) return '';
+  return `<h3>Grind timer</h3>${open ? `<div class="quick">${[15, 25, 50].map(n => `<button data-act="timer" data-min="${n}">${n} min</button>`).join('')}</div>` : ''}<p class="hint">${spent ? `${timeText(spent)} spent on this focus.` : 'Pick a length and work until it ends. The time is logged here.'}</p>`;
+}
+
 /** Detail of one focus: what the sheet shows when a focus is tapped. */
 export function detail(tree, f) {
   const m = byId(tree), st = status(f, m), { done: dn, total: tot, share } = taskProgress(f);
@@ -52,6 +59,7 @@ ${exs.length ? `<h3>Mutually exclusive with</h3><ul class="reqs">${exs.map(id =>
 ${taskList(f, off)}
 ${st === 'done' ? '' : '<div class="trow quick-add"><input type="text" id="newTask" placeholder="Add a task" aria-label="Add a task" enterkeyhint="done"><button data-act="taskAdd" aria-label="Add task">+</button></div>'}
 ${off ? `<p class="hint">${st === 'closed' ? 'Another path was taken, so this one is closed. To reopen this one, use the undo arrow, or remove the red link in Edit.' : 'Finish the required focuses first.'}</p>` : ''}
+${timerField(f, st)}
 ${dueField(f)}
 ${f.reward ? `<h3>On completion</h3><div class="reward">${esc(f.reward)}</div>` : ''}
 <div class="acts">${st === 'avail' ? '<button class="btn pri" data-act="start">Start focus</button>' : ''}</div>`;
@@ -61,7 +69,9 @@ ${f.reward ? `<h3>On completion</h3><div class="reward">${esc(f.reward)}</div>` 
 export function overview(tree) {
   const m = byId(tree), { done, total } = progress(tree.focuses);
   const open = tree.focuses.filter(f => ['avail', 'active'].includes(status(f, m)));
+  const l = levelOf(xp([tree]));
   return `<h2 class="big">${esc(tree.name)}</h2>
+<p class="hint">Level ${l.level}, ${l.total} XP. ${l.need - l.into} more to level ${l.level + 1}.</p>
 <div class="prog"><span>Focuses completed</span><span>${done} of ${total}</span></div>${bar(done, total)}
 <h3>Open now in this tree</h3>${open.length ? `<div class="quick">${open.map(f => `<button data-act="pick" data-id="${esc(f.id)}">${esc(f.title)}</button>`).join('')}</div>` : '<p class="hint">Nothing open in this tree right now.</p>'}
 <h3>How it works</h3><p class="hint">Pick a focus and tick its tasks. When every task is ticked the focus completes and the focuses below it unlock. Solid lines need all parents; dashed lines need any one. A red line joins focuses that can't both be taken: starting one closes the other.</p>`;
@@ -87,8 +97,20 @@ export function openList(doc) {
   return html;
 }
 
-/** The Today view: the picked tasks, then the ones ticked today. */
-export function todayView(doc) {
+const QUEST = { easy: 'Quick win', due: 'Due', stuck: 'Stuck', big: 'Big goal', more: 'Next step' };
+const questWhy = q => (q.kind === 'due' ? dueText(q.due) : q.kind === 'stuck' ? 'No tick for two weeks or more' : q.kind === 'big' ? `Leads to ${q.opens} more ${q.opens === 1 ? 'focus' : 'focuses'}`
+  : q.left === 1 ? 'The last task: ticking it completes the focus' : `${q.left} tasks left in this focus`);
+/** The daily quests: tasks proposed for today, to take together or swap one by one. Empty once something was picked today. */
+function questBoard(list) {
+  if (!list.length) return '';
+  return `<section class="quests" aria-label="Daily quests"><h3 class="group">Daily quests</h3>${list.map(q => {
+    const ref = ` data-tree="${esc(q.tree.id)}" data-focus="${esc(q.focus.id)}"`;
+    return `<article class="card quest ${q.kind}"><div class="grow"><span class="chip">${QUEST[q.kind]}</span><b>${esc(q.task.text)}</b><button class="link crumb" data-act="open"${ref}>${esc(q.focus.title)}, ${esc(q.tree.name)}</button><span class="hint">${questWhy(q)}</span></div><button class="btn" data-act="swapQuest"${ref} aria-label="Swap: ${esc(q.task.text)}">Swap</button></article>`;
+  }).join('')}<div class="acts"><button class="btn pri" data-act="takeQuests">${list.length === 1 ? 'Take this quest' : `Take these ${list.length} quests`}</button></div></section>`;
+}
+
+/** The Today view: the daily quests, the picked tasks, then the ones ticked today. */
+export function todayView(doc, skip) {
   const { open, done } = todayList(doc);
   const row = x => {
     const ref = ` data-tree="${esc(x.tree.id)}" data-focus="${esc(x.focus.id)}"`, k = x.task;
@@ -100,7 +122,8 @@ export function todayView(doc) {
   const more = open.length < TODAY_MAX ? `<div class="acts"><button class="btn${open.length ? '' : ' pri'}" data-act="pickToday">${open.length || done.length ? 'Pick more tasks' : 'Pick tasks'}</button></div>` : `<p class="hint">That\u2019s ${TODAY_MAX}, a full day. Finish one before adding another.</p>`;
   const body = open.length ? open.map(row).join('') : done.length ? '<p>Everything on today\u2019s list is done. Well done.</p>'
     : `<p>What matters today? Pick up to ${TODAY_MAX} tasks from any tree. They stay here until you tick them or take them off.</p>`;
-  return head + body + more + (done.length ? `<h3 class="group">Done today</h3>${done.map(row).join('')}` : '');
+  const board = questBoard(quests(doc, new Date(), skip));
+  return head + board + (board && !open.length && !done.length ? '' : body) + (board ? more.replace(' pri', '') : more) + (done.length ? `<h3 class="group">Done today</h3>${done.map(row).join('')}` : '');
 }
 
 /** The dialog to pick from: every open focus with its unfinished tasks, due dates and work in progress first. */
@@ -190,7 +213,15 @@ ${others.length ? `<label class="sw"><input type="checkbox" id="impDrop" ${drop 
 /* ---------- stats ---------- */
 
 /** Stats screen: this week in figures, tasks ticked per week as a bar chart (with a table view), recent completions. */
-export function statsView(s, overall) {
+/** The overall level with its bar, then the level of each tree that has earned XP, highest first. */
+function levels(trees) {
+  const all = levelOf(xp(trees)), each = trees.map(t => ({ t, l: levelOf(xp([t])) })).filter(x => x.l.total).sort((a, b) => b.l.total - a.l.total);
+  return `<h3>Level ${all.level}</h3><div class="prog"><span>${all.total} XP</span><span>${all.need - all.into} to level ${all.level + 1}</span></div>${bar(all.into, all.need)}
+<p class="hint">Each tick earns ${XP_TICK} XP, each ${XP_TIME} timer minutes on a focus ${XP_TICK}, and each completed focus ${XP_FOCUS}.</p>
+${each.length > 1 ? `<details class="chg"><summary>Level of each tree</summary><ul class="recent">${each.map(({ t, l }) => `<li><b>${esc(t.name)}</b><span class="crumb">Level ${l.level}, ${l.total} XP</span></li>`).join('')}</ul></details>` : ''}`;
+}
+
+export function statsView(s, overall, trees) {
   const tip = w => `Week of ${fmtDay(w.start)}: ${plural(w.tasks, 'task')} ticked, ${plural(w.focuses, 'focus', 'focuses')} completed`;
   const max = Math.max(1, ...s.weeks.map(w => w.tasks));
   // One series, so no legend. Only this week's bar is labelled; every bar has a tooltip and the table has the rest.
@@ -207,6 +238,8 @@ export function statsView(s, overall) {
 <div class="fig"><b>${s.week.focuses}</b><span>${s.week.focuses === 1 ? 'focus' : 'focuses'} completed this week</span></div>
 <div class="fig"><b>${s.streak}</b><span>${s.streak === 1 ? 'day' : 'days'} in a row${s.longest > s.streak ? `; best ${s.longest}` : ''}</span></div>
 </div>
+<p class="hint">${s.rested ? 'You had your rest day this week. The next missed day ends the streak.' : 'One missed day a week is a rest day and doesn\u2019t end the streak.'}${s.minutes ? ` Timer: ${timeText(s.week.minutes)} this week, ${timeText(s.minutes)} in all.` : ''}</p>
+${levels(trees)}
 <h3>Tasks ticked per week</h3>
 ${chart}
 ${s.recent.length ? `<h3>Recently completed</h3><ul class="recent">${s.recent.map(r => `<li><b>${esc(r.focus.title)}</b><span class="crumb">${esc(r.tree.name)}, ${esc(fmtDay(r.at))}</span></li>`).join('')}</ul>` : ''}

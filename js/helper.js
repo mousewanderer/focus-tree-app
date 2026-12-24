@@ -103,6 +103,10 @@ export const planRequest = goal => `Make one new tree for this goal: ${goal}. Us
 
 const GUIDE = { label: 'Open the guide', do: 'guide' };
 const TOPICS = [
+  [/\b(timer|pomodoro|grind|minutes)\b/, 'Open a focus and pick 15, 25 or 50 minutes under Grind timer. It keeps going while the app is closed, and the time is logged to that focus. Stop keeps the minutes so far.'],
+  [/\b(streaks?|rest days?|miss(ed)? a day)\b/, 'Tick a task or use the timer each day to keep your streak. One missed day a week is a rest day and doesn\u2019t end it.', { label: 'Open stats', do: 'stats' }],
+  [/\b(xp|levels?|experience)\b/, 'Each tick earns 10 XP, 25 timer minutes on a focus 10, and each completed focus 50. Your level is at the top, and Stats shows the level of each tree. Unticking a task takes its XP back.', { label: 'Open stats', do: 'stats' }],
+  [/\bquests?\b/, 'Each day, Today offers up to three quests: a quick win, something due or stuck, and a step towards a big goal. Take them all, or swap one you don\u2019t want.', { label: 'Open Today', do: 'today' }],
   [/\btoday'?s? (list|screen|view|tab)\b/, 'Today holds up to five tasks you pick from any tree. Tap the sun next to a task, or open Today and tap Pick tasks. Ticked ones clear the next day.'],
   [/\b(clear|reset|untick|uncheck|start over|fresh start)\b/, 'Clear progress, in the menu, unticks every task and un-starts every focus in this tree or in all of them. The focuses stay.'],
   [/\b(cancel|stop|quit|abandon)\b/, 'A started focus stays started. The undo arrow at the top takes back a mistake. Clear progress, in the menu, resets a whole tree.'],

@@ -35,11 +35,21 @@ export function scheduleReminders() {
 }
 // Notification ids are numbers, so each focus gets a stable one from its tree id and focus id.
 const reminderId = key => { let h = 7; for (const c of key) h = (h * 31 + c.charCodeAt(0)) | 0; return (Math.abs(h) % 2e9) + 1; };
+// The grind timer's own notification, for when it ends with the app closed: timer { tree, focus, title, at, min }, or null to take it back.
+const TIMER_NOTE = 2000000100; // above every id reminderId() can give
+export async function timerNotice(t) {
+  const LN = reminders();
+  if (!LN) return;
+  try {
+    await LN.cancel({ notifications: [{ id: TIMER_NOTE }] });
+    if (t && (await LN.checkPermissions()).display === 'granted') await LN.schedule({ notifications: [{ id: TIMER_NOTE, title: 'Time\u2019s up', body: `${t.min} minutes on ${t.title}`, schedule: { at: new Date(t.at + t.min * 60e3), allowWhileIdle: true }, isExactNotification: false, extra: { tree: t.tree, focus: t.focus } }] });
+  } catch (e) { console.warn('Timer notification:', e); }
+}
 async function syncReminders() {
   const LN = reminders();
   try {
     if ((await LN.checkPermissions()).display !== 'granted') return;
-    const { notifications: pending } = await LN.getPending();
+    const pending = (await LN.getPending()).notifications.filter(n => n.id !== TIMER_NOTE);
     if (pending.length) await LN.cancel({ notifications: pending.map(n => ({ id: n.id })) });
     const now = Date.now(), list = [];
     for (const t of store.doc.trees) for (const f of t.focuses) {

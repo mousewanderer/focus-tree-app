@@ -3,7 +3,7 @@
 
 import { store, load, mutate, adjust, replaceDoc, undo, subscribe } from './store.js';
 import { renderBoard, panZoom, boardSize } from './board.js';
-import { byId, status, isDone, progress, docProgress, openNow, wouldClose, unlockedBy, stats, resetRepeats, search, dependents, goalCount, tidyLayout, progressCount, clearProgress, todayList, setToday, tidyToday, TODAY_MAX } from './logic.js';
+import { byId, status, isDone, progress, docProgress, openNow, wouldClose, unlockedBy, stats, resetRepeats, search, dependents, goalCount, tidyLayout, progressCount, clearProgress, todayList, setToday, tidyToday, quests, xp, levelOf, TODAY_MAX } from './logic.js';
 import { normalize, newFocus, PALETTE, GOAL_MAX } from './format.js';
 import { detail, overview, openList, todayView, todayPicker, editTree, editFocus, statsView, templatePicker, searchResults, esc } from './views.js';
 import { isUntouchedExample } from './sync.js';
@@ -16,6 +16,7 @@ import { $, modal, closeModal, closeAsk, ask, toast } from './dialogs.js';
 import { native, plugin, LS, lsGet, lsSet } from './device.js';
 import { allowReminders, scheduleReminders, listenReminders, scheduleWidget, listenWidget, listenTicks, collectTicks, pinWidget, autoBackup } from './android.js';
 import { transferUI, checkReminder, initTransfer } from './transfer.js';
+import { initTimer, startTimer } from './timer.js';
 import { initHelper, showHelper, helperOpen, closeHelper, dailyTip, connectUI, aiOn, reviewUI } from './helper-ui.js';
 
 const wide = matchMedia('(min-width: 900px)');
@@ -37,7 +38,7 @@ const uid = p => p + Math.random().toString(36).slice(2, 8);
 
 function renderHeader() {
   const { done, total } = docProgress(store.doc);
-  $('ovText').textContent = `${done} of ${total} focuses`;
+  $('ovText').textContent = `Level ${levelOf(xp(store.doc.trees)).level} \u00b7 ${done} of ${total} focuses`;
   $('ovBar').style.width = (total ? done / total * 100 : 0) + '%';
   $('undoBtn').disabled = !store.undo.length;
   $('editBtn').setAttribute('aria-pressed', ui.edit);
@@ -65,7 +66,7 @@ function renderMain() {
   $('todayCount').textContent = picked; $('todayCount').hidden = !picked;
   $('listView').setAttribute('aria-label', ui.view === 'today' ? 'Today' : 'Open now');
   if (isTree) renderBoard($('board'), tree(), { sel: ui.sel, edit: ui.edit });
-  else $('list').innerHTML = ui.view === 'today' ? todayView(store.doc) : openList(store.doc);
+  else $('list').innerHTML = ui.view === 'today' ? todayView(store.doc, questSkip) : openList(store.doc);
 }
 
 function sheetHtml() {
@@ -209,19 +210,22 @@ function toggleTask(t, f, i) {
   const st = status(f, byId(t));
   if (st === 'locked' || st === 'closed' || !f.tasks[i]) { renderAll(); return; }
   const before = new Set(t.focuses.filter(isDone).map(x => x.id));
+  const had = levelOf(xp(store.doc.trees));
   // A tick records when it happened (doneAt), for the stats screen and completion dates.
   const flip = () => { const k = f.tasks[i]; k.done = !k.done; if (k.done) k.doneAt = new Date().toISOString(); else delete k.doneAt; };
   const after = () => {
+    const now = levelOf(xp(store.doc.trees)), up = now.level > had.level ? `Level ${now.level} reached!` : '';
     if (!isDone(f)) {
       const k = f.tasks[i], n = k.goal && k.done ? goalCount(k) : 0;
       play(k.done ? 'tick' : 'untick');
-      if (n) toast(n >= k.goal ? 'Goal reached: ' + k.text : `${n} of ${k.goal} ${k.repeat === 'daily' ? 'days' : 'weeks'}`, n >= k.goal ? '' : k.text);
+      if (n) toast(n >= k.goal ? 'Goal reached: ' + k.text : `${n} of ${k.goal} ${k.repeat === 'daily' ? 'days' : 'weeks'}`, [up, n >= k.goal ? '' : k.text].filter(Boolean).join(' '));
+      else if (up) { play('start'); toast(up, `${now.total} XP so far. ${now.need - now.into} more to level ${now.level + 1}.`); }
       return;
     }
     play('complete');
     stamp(f.id);
     const un = unlockedBy(t, f, before).map(x => x.title);
-    toast('Focus completed: ' + f.title, un.length ? 'Unlocked: ' + un.join(', ') : '');
+    toast('Focus completed: ' + f.title, [`+${now.total - had.total} XP.`, up, un.length ? 'Unlocked: ' + un.join(', ') : ''].filter(Boolean).join(' '));
   };
   // Ticking a task on an available focus starts it (with the confirm step if it closes a path).
   if (st === 'avail') { startFocus(t, f, () => { flip(); setTimeout(after, 0); }); renderAll(); return; }
@@ -240,6 +244,25 @@ function toggleToday(f, i, on = !f.tasks[i].today) {
   return true;
 }
 const sunTap = (f, i) => { if (f?.tasks[i] && !toggleToday(f, i)) toast(FULL, 'Finish one or take one off first.'); };
+
+// Quests swapped away, as "tree id/focus id": forgotten when the app closes.
+const questSkip = new Set();
+function takeQuests() {
+  const list = quests(store.doc, new Date(), questSkip);
+  if (!list.length) return;
+  mutate(() => list.forEach(q => setToday(q.task, true)));
+  play('start');
+  toast(list.length === 1 ? 'Quest taken' : `${list.length} quests taken`, 'They are on today\u2019s list. Tick them off one by one.');
+}
+function swapQuest({ tree: treeId, focus: focusId }) {
+  questSkip.add(treeId + '/' + focusId);
+  const max = Math.min(3, TODAY_MAX - todayList(store.doc).open.length);
+  // Nothing left to offer instead: start again with all of them, except the one just swapped.
+  if (quests(store.doc, new Date(), questSkip).length < max) { questSkip.clear(); questSkip.add(treeId + '/' + focusId); }
+  renderAll();
+  play('tick');
+  $('list').querySelector('[data-act="swapQuest"]')?.focus({ preventScroll: true });
+}
 
 function pickTodayUI() {
   modal(todayPicker(store.doc));
@@ -349,6 +372,8 @@ $('list').addEventListener('click', e => {
   const b = e.target.closest('[data-act]');
   if (!b) return;
   if (b.dataset.act === 'pickToday') return pickTodayUI();
+  if (b.dataset.act === 'takeQuests') return takeQuests();
+  if (b.dataset.act === 'swapQuest') return swapQuest(b.dataset);
   if (b.dataset.act === 'today') return sunTap(listTarget(b).f, +b.dataset.i);
   ui.tab = b.dataset.tree; saveUi();
   select(b.dataset.focus);
@@ -382,6 +407,11 @@ sheet.addEventListener('click', e => {
   }
   if (!f) return;
   if (a === 'start') return startFocus(t, f);
+  if (a === 'timer') {
+    const go = () => startTimer(t, f, +b.dataset.min);
+    // Like a tick, the timer starts an available focus, with the confirm step if that closes a path.
+    return status(f, byId(t)) === 'avail' ? startFocus(t, f, () => setTimeout(go, 0)) : go();
+  }
   if (a === 'clearDue') return setDue(f, '');
   if (a === 'addChild') return addFocus(f);
   if (a === 'icon') return mutate(() => { f.icon = b.dataset.ic; });
@@ -652,7 +682,7 @@ function clearUI() {
   const one = progressCount([t]), every = progressCount(all), any = c => c.started || c.ticked;
   if (!any(every)) return toast('Nothing to clear', 'No focus is started and no task is ticked.');
   modal(`<h2>Clear progress</h2><p>Every task is unticked and every focus goes back to not started, so closed paths open again. Your focuses, tasks, links and due dates stay.</p>
-<p class="hint">Completion dates, streaks and goal counts are cleared too. The undo arrow brings everything back until you close the app.</p>
+<p class="hint">Completion dates, streaks, goal counts, XP and timer minutes are cleared too. The undo arrow brings everything back until you close the app.</p>
 <div class="acts">${any(one) ? `<button class="btn warn" id="clrOne">${esc(t.name)} (${say(one)})</button>` : ''}${all.length > 1 || !any(one) ? `<button class="btn warn" id="clrAll">All trees (${say(every)})</button>` : ''}<button class="btn" data-m="close">Cancel</button></div>`);
   $('mbox').querySelector('.acts [data-m=close]').focus();
   const go = pick => { closeModal(); mutate(d => clearProgress(pick(d))); toast('Progress cleared', 'The undo arrow brings it back.'); };
@@ -668,7 +698,7 @@ function resetUI() {
   }, true);
 }
 
-const statsUI = () => modal(statsView(stats(store.doc), docProgress(store.doc)));
+const statsUI = () => modal(statsView(stats(store.doc), docProgress(store.doc), store.doc.trees));
 const guideUI = () => modal(guideView(native));
 
 function aboutUI() {
@@ -748,6 +778,7 @@ async function boot() {
     lsSet(LS.guide, '1');
     if (store.doc.trees.every(isUntouchedExample)) toast('New here?', 'The guide explains the medals, lines and tasks.', { label: 'Open guide', run: guideUI });
   }
+  initTimer({ goTo(treeId, focusId) { closeModal(); goTo(treeId, focusId); } });
   initMusic();
   const openFrom = (treeId, focusId) => { closeModal(); goTo(treeId, focusId); };
   listenReminders(openFrom);

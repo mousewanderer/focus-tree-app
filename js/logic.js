@@ -107,36 +107,45 @@ export function dueText({ days }) {
 
 /**
  * Progress over time, from task tick times. weeks: the last 8 weeks (Monday first), oldest first,
- * each { start: 'YYYY-MM-DD', tasks, focuses }. streak: days in a row with a tick, ending today
- * (or yesterday, so it isn't lost before today's first tick). undated: ticks with no time.
+ * each { start: 'YYYY-MM-DD', tasks, focuses, minutes }. streak: days in a row with a tick or a timer session,
+ * ending today (or yesterday, so it isn't lost before today's first tick). One missed day in any 7 is a rest day:
+ * it doesn't count, but doesn't end the streak either. rested: the last 7 days had one. minutes: timer minutes in
+ * all. undated: ticks with no time.
  */
 export function stats(doc, now = new Date()) {
-  const ticks = [], done = [];
+  const ticks = [], done = [], timed = [];
   let undated = 0;
   for (const tree of doc.trees) for (const focus of tree.focuses) {
     for (const k of focus.tasks) {
       if (k.done) { if (k.doneAt) ticks.push(new Date(k.doneAt)); else undated++; }
       for (const h of k.history || []) ticks.push(new Date(h));
     }
+    for (const s of focus.sessions || []) timed.push({ at: new Date(s.at), min: s.min });
     const at = completedAt(focus);
     if (at) done.push({ tree, focus, at });
   }
   const monday = d => dayKey(new Date(d.getFullYear(), d.getMonth(), d.getDate() - (d.getDay() + 6) % 7));
   const weeks = [];
-  for (let i = 7; i >= 0; i--) weeks.push({ start: monday(new Date(now.getFullYear(), now.getMonth(), now.getDate() - 7 * i)), tasks: 0, focuses: 0 });
+  for (let i = 7; i >= 0; i--) weeks.push({ start: monday(new Date(now.getFullYear(), now.getMonth(), now.getDate() - 7 * i)), tasks: 0, focuses: 0, minutes: 0 });
   const slot = new Map(weeks.map(w => [w.start, w]));
   for (const t of ticks) { const w = slot.get(monday(t)); if (w) w.tasks++; }
   for (const c of done) { const w = slot.get(monday(new Date(c.at))); if (w) w.focuses++; }
+  for (const s of timed) { const w = slot.get(monday(s.at)); if (w) w.minutes += s.min; }
 
-  const days = [...new Set(ticks.map(dayKey))].map(dayNum).sort((a, b) => a - b);
-  let longest = 0, run = 0;
-  days.forEach((d, i) => { run = i && d - days[i - 1] === 1 ? run + 1 : 1; longest = Math.max(longest, run); });
-  const have = new Set(days), t0 = dayNum(dayKey(now));
-  let streak = 0;
-  for (let d = have.has(t0) ? t0 : t0 - 1; have.has(d); d--) streak++;
+  const have = new Set([...ticks, ...timed.map(s => s.at)].map(d => dayNum(dayKey(d)))), t0 = dayNum(dayKey(now));
+  // Counts back from a day; a missed day is passed over when the last one passed over was 7 or more days later.
+  const back = from => {
+    let n = 0, rest = Infinity, first = null;
+    for (let d = from; ; d--) {
+      if (have.has(d)) n++;
+      else if (have.has(d - 1) && rest - d >= 7) { rest = d; first ??= d; } else return { n, first };
+    }
+  };
+  const { n: streak, first } = back(have.has(t0) ? t0 : t0 - 1);
+  const longest = Math.max(0, ...[...have].map(d => back(d).n));
 
   done.sort((a, b) => Date.parse(b.at) - Date.parse(a.at));
-  return { weeks, week: weeks[7], ticks: ticks.length, undated, streak, longest, completed: done.length, recent: done.slice(0, 5) };
+  return { weeks, week: weeks[7], ticks: ticks.length, undated, streak, longest, rested: first !== null && t0 - first < 7, minutes: timed.reduce((n, s) => n + s.min, 0), completed: done.length, recent: done.slice(0, 5) };
 }
 
 /* ---------- the Today list ---------- */
@@ -184,6 +193,82 @@ export function tidyToday(doc, now = new Date()) {
   return n;
 }
 
+/* ---------- timer minutes ---------- */
+
+/** Minutes logged to a focus by the grind timer: its `sessions`, each { at (ISO start time), min }. */
+export const minutesOf = f => (f.sessions || []).reduce((n, s) => n + s.min, 0);
+export const timeText = min => (min < 60 ? `${min} min` : `${Math.floor(min / 60)} h${min % 60 ? ` ${min % 60} min` : ''}`);
+export function logSession(f, at, min) { f.sessions = [...(f.sessions || []), { at, min }]; }
+// When something last happened in a focus counts sessions as well as ticks.
+const activity = f => [...f.tasks.flatMap(k => [k.done && k.doneAt, ...(k.history || [])]), ...(f.sessions || []).map(s => s.at)].filter(Boolean);
+
+/* ---------- XP and levels ---------- */
+
+export const XP_TICK = 10, XP_FOCUS = 50, XP_TIME = 25; // XP_TIME: this many timer minutes earn as much as a tick
+/**
+ * XP in these trees: XP_TICK for each tick, XP_FOCUS for each completed focus,
+ * and XP_TICK for every XP_TIME minutes on the timer. A repeating task earns once
+ * for each day or week it was ticked in. Worked out from the ticks every time and never stored, so unticking
+ * takes it back, and a merge can't count anything twice.
+ */
+export function xp(trees) {
+  let n = 0;
+  for (const t of trees) for (const f of t.focuses) {
+    for (const k of f.tasks) n += XP_TICK * (k.repeat ? goalCount(k) : +k.done + (k.history?.length || 0));
+    if (isDone(f)) n += XP_FOCUS;
+    n += XP_TICK * Math.floor(minutesOf(f) / XP_TIME);
+  }
+  return n;
+}
+/** The level for an amount of XP: level 2 takes 100, and each level after that 100 more than the one before. */
+export function levelOf(total) {
+  const level = Math.floor((1 + Math.sqrt(1 + total / 12.5)) / 2), start = 50 * level * (level - 1);
+  return { level, total, into: total - start, need: 100 * level };
+}
+
+/* ---------- daily quests ---------- */
+
+/**
+ * Up to three tasks proposed for today, each from a different focus: one that is due or stuck, one towards
+ * the focus that opens the most others (big), and a quick win (easy). A gap is filled with other open work
+ * (more). Each is { kind, tree, focus, task, index, due, opens, left }. Empty once a task was picked today.
+ * Nothing is saved: taking a quest puts it on the Today list. The choice stays the same all day; `skip` holds
+ * "tree id/focus id" of ones swapped away. A focus that would close another path is never proposed.
+ */
+export function quests(doc, now = new Date(), skip = new Set()) {
+  const day = dayKey(now), today = dayNum(day);
+  if (doc.trees.some(t => t.focuses.some(f => f.tasks.some(k => k.today === day)))) return [];
+  const room = Math.min(3, TODAY_MAX - todayList(doc, now).open.length);
+  const all = openNow(doc).flatMap(({ tree, focus, st }) => {
+    if (skip.has(tree.id + '/' + focus.id) || (st === 'avail' && wouldClose(focus, byId(tree)).length)) return [];
+    const todo = focus.tasks.filter(k => !k.done && !taskDone(k) && !k.today);
+    if (!todo.length) return [];
+    const due = dueInfo(focus, now), next = nextDue(focus), m = byId(tree);
+    const task = todo.find(k => k.due && k.due === next) || todo[0];
+    const last = Math.max(...activity(focus).map(at => dayNum(dayKey(new Date(at)))));
+    return [{
+      tree, focus, st, task, index: focus.tasks.indexOf(task), due: due && due.days <= 7 ? due : null,
+      stuck: st === 'active' && Number.isFinite(last) && today - last >= STUCK_DAYS,
+      opens: [...dependents(tree, focus.id)].filter(id => !isDone(m.get(id))).length, left: focus.tasks.filter(k => !taskDone(k)).length,
+    }];
+  });
+  const out = [], used = x => out.some(o => o.focus === x.focus);
+  // The best by score; equals take turns from day to day, so a quiet tree doesn't propose the same thing each morning.
+  const take = (kind, list, score) => {
+    const free = list.filter(x => !used(x));
+    if (!free.length || out.length >= room) return;
+    const best = Math.min(...free.map(score)), ties = free.filter(x => score(x) === best);
+    out.push({ kind, ...ties[today % ties.length] });
+  };
+  const due = all.filter(x => x.due);
+  if (due.length) take('due', due, x => x.due.days); else take('stuck', all.filter(x => x.stuck), () => 0);
+  take('big', all.filter(x => x.opens), x => -x.opens);
+  take('easy', all.filter(x => !x.task.goal), x => x.left * 2 + (x.st === 'active' ? 0 : 1));
+  while (out.length < room && all.some(x => !used(x))) take('more', all, x => (x.st === 'active' ? 0 : 1));
+  const order = ['easy', 'due', 'stuck', 'more', 'big'];
+  return out.sort((a, b) => order.indexOf(a.kind) - order.indexOf(b.kind));
+}
+
 /* ---------- weekly review ---------- */
 
 const STUCK_DAYS = 14;
@@ -210,7 +295,7 @@ export function review(doc, now = new Date()) {
   out.finished.sort((a, b) => Date.parse(b.at) - Date.parse(a.at));
 
   const open = openNow(doc).filter(x => x.focus.tasks.length).map(x => {
-    const due = dueInfo(x.focus, now), last = Math.min(...x.focus.tasks.flatMap(k => [k.done && k.doneAt, ...(k.history || [])]).filter(Boolean).map(ago));
+    const due = dueInfo(x.focus, now), last = Math.min(...activity(x.focus).map(ago));
     const left = x.focus.tasks.filter(k => !taskDone(k));
     const why = due && due.days <= 7 ? 'due' : x.st !== 'active' ? 'avail' : Number.isFinite(last) && last >= STUCK_DAYS ? 'stuck' : left.length === 1 && x.focus.tasks.length > 1 && !left[0].goal ? 'almost' : 'active';
     return { ...x, due, days: last, why, next: left.find(k => !k.done)?.text || '' };
@@ -344,10 +429,11 @@ export const progressCount = trees => ({
   started: trees.reduce((n, t) => n + t.focuses.filter(f => f.started).length, 0),
   ticked: trees.reduce((n, t) => n + t.focuses.reduce((m, f) => m + f.tasks.filter(k => k.done || k.history?.length).length, 0), 0),
 });
-/** Back to a fresh start: nothing started, nothing ticked. Focuses, tasks, links and due dates stay. */
+/** Back to a fresh start: nothing started, nothing ticked, no timer minutes. Focuses, tasks, links and due dates stay. */
 export function clearProgress(trees) {
   for (const t of trees) for (const f of t.focuses) {
     f.started = false;
+    delete f.sessions;
     for (const k of f.tasks) { k.done = false; delete k.doneAt; delete k.history; }
   }
 }
